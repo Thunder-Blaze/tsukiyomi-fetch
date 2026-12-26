@@ -30,6 +30,8 @@ use thiserror::Error;
 /// the execution of fetch operations, configuration management, and data processing.
 #[derive(Error, Debug)]
 pub enum FetchError {
+    #[error("Rate limited. Retry in {seconds}s")]
+    RateLimited { seconds: u64 },
     /// Configuration file or setup related errors
     #[error("Configuration error: {message}")]
     Config { message: String },
@@ -79,7 +81,8 @@ pub type Result<T> = std::result::Result<T, FetchError>;
 
 impl FetchError {
     pub fn transient(&self) -> bool {
-        matches!(self, Self::Network(err) if err.status().map_or_else(
+        matches!(self, Self::RateLimited { .. })
+            || matches!(self, Self::Network(err) if err.status().map_or_else(
             || err.is_connect() || err.is_timeout() || err.is_body(),
             |code| code.is_server_error() || code.as_u16() == 429))
     }

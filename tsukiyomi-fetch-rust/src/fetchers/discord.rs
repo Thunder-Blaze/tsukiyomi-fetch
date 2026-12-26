@@ -1,4 +1,5 @@
 //! The presence bot returns plain text, including HTTP 404 for unknown IDs.
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -15,14 +16,12 @@ fn status(body: &str) -> Result<String> {
     }
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://tsukiyomi-bot.onrender.com/presences/{}",
         http::encode(user)
     );
-    let state = match http::get(&url, None) {
+    let state = match http::get(&url, None).await {
         Err(FetchError::Network(e)) if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
             "NotFound".into()
         }

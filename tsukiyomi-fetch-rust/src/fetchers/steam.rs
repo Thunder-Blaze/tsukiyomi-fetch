@@ -1,4 +1,5 @@
 //! Steam GetOwnedGames can omit the games array for an empty library.
+use crate::cache::Snapshot;
 use crate::{
     config,
     error::{FetchError, Result},
@@ -33,15 +34,13 @@ fn stats(body: &str) -> Result<super::Stats> {
     ])
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let key = http::encode(&config::required_token("STEAM")?);
     let id = http::encode(user);
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key={key}&steamid={id}&format=json"
     );
-    stats(&http::get(&url, None)?).map(Snapshot::new)
+    stats(&http::get(&url, None).await?).map(Snapshot::new)
 }
 
 #[derive(Deserialize)]
@@ -53,13 +52,13 @@ struct LevelData {
     player_level: u32,
 }
 
-pub fn level(user: &str) -> Result<Snapshot> {
+pub async fn level(user: &str) -> Result<Snapshot> {
     let key = http::encode(&config::required_token("STEAM")?);
     let id = http::encode(user);
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key={key}&steamid={id}"
     );
-    let data: Level = serde_json::from_str(&http::get(&url, None)?)?;
+    let data: Level = serde_json::from_str(&http::get(&url, None).await?)?;
     Ok(Snapshot::new(vec![(
         "level",
         data.response.player_level.to_string(),
@@ -81,13 +80,13 @@ struct RecentGame {
     playtime_2weeks: u64,
 }
 
-pub fn recent(user: &str) -> Result<Snapshot> {
+pub async fn recent(user: &str) -> Result<Snapshot> {
     let key = http::encode(&config::required_token("STEAM")?);
     let id = http::encode(user);
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v1/?key={key}&steamid={id}"
     );
-    let data: Recent = serde_json::from_str(&http::get(&url, None)?)?;
+    let data: Recent = serde_json::from_str(&http::get(&url, None).await?)?;
     let games = data.response.games.unwrap_or_default();
     let mut stats = vec![("recent_games", data.response.total_count.to_string())];
     if let Some(game) = games.iter().max_by_key(|g| g.playtime_2weeks) {

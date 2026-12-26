@@ -1,4 +1,5 @@
 //! Simkl reports duration in minutes and can omit empty categories.
+use crate::cache::Snapshot;
 use crate::{
     config,
     error::{FetchError, Result},
@@ -44,9 +45,7 @@ fn stats(body: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let id = user
         .parse::<u64>()
         .ok()
@@ -57,7 +56,7 @@ pub fn load(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://api.simkl.com/users/{id}/stats?client_id={client}&app-name=tsukiyomi-fetch&app-version={version}"
     );
-    stats(&http::get(&url, config::token("SIMKL_TOKEN").as_deref())?).map(Snapshot::new)
+    stats(&http::get(&url, config::token("SIMKL_TOKEN").as_deref()).await?).map(Snapshot::new)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! Use exact profile counts when available. Public pages can show rounded labels.
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -47,12 +48,11 @@ fn public_counts(html: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let name = http::encode(user.trim_start_matches('@'));
     let api = format!("https://i.instagram.com/api/v1/users/web_profile_info/?username={name}");
     if let Some(profile) = http::get_with_headers(&api, &[("x-ig-app-id", "936619743392459")])
+        .await
         .ok()
         .and_then(|raw| serde_json::from_str::<Response>(&raw).ok())
         .map(|r| r.data.user)
@@ -73,11 +73,9 @@ pub fn load(user: &str) -> Result<Snapshot> {
         return Ok(Snapshot::new(stats));
     }
     let url = format!("https://www.instagram.com/{name}/");
-    public_counts(&http::get_with_headers(
-        &url,
-        &[("Accept-Language", "en-US")],
-    )?)
-    .map(|stats| Snapshot::new(stats).with_note("Public profile fallback; counts may be rounded"))
+    public_counts(&http::get_with_headers(&url, &[("Accept-Language", "en-US")]).await?).map(
+        |stats| Snapshot::new(stats).with_note("Public profile fallback; counts may be rounded"),
+    )
 }
 
 #[cfg(test)]

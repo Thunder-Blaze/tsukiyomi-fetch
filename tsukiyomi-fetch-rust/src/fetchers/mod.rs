@@ -11,60 +11,77 @@ mod simkl;
 mod steam;
 mod twitter;
 
+use crate::config::Profile;
 use crate::{
     cache::{Cache, Mode, Origin, Snapshot},
     error::{FetchError, Result},
 };
+use futures_util::future::LocalBoxFuture;
 use std::collections::BTreeMap;
 
 type Stats = Vec<(&'static str, String)>;
 
 pub struct Source {
     pub metrics: &'static [&'static str],
-    pub load: fn(&str) -> Result<Snapshot>,
+    pub load: for<'u> fn(&'u str) -> LocalBoxFuture<'u, Result<Snapshot>>,
 }
 
 pub struct Provider {
     pub id: &'static str,
     pub label: &'static str,
     pub ttl: u64,
+    pub icons: &'static [&'static str],
+    pub prompt: &'static str,
+    pub required: &'static [&'static str],
     pub defaults: &'static [&'static str],
     pub sources: &'static [Source],
 }
 
 macro_rules! provider {
-    ($id:ident, $label:literal, $ttl:expr, [$($default:literal),*], $( $fetch:ident => [$($metric:literal),+] ),+ $(,)?) => {
-        Provider { id: stringify!($id), label: $label, ttl:$ttl, defaults: &[$($default),*],
-            sources:&[$(Source {metrics:&[$($metric),+],load:$id::$fetch}),+] }
+    ($id:ident, $label:literal, $prompt:literal, $required:expr, $icons:expr, $ttl:expr, [$($default:literal),*], $( $fetch:ident => [$($metric:literal),+] ),+ $(,)?) => {
+        Provider { id: stringify!($id), label: $label, prompt:$prompt, required:$required, icons:$icons, ttl:$ttl, defaults: &[$($default),*],
+            sources:&[$(Source {metrics:&[$($metric),+],load: |user| Box::pin($id::$fetch(user))}),+] }
     };
 }
 
 const HOUR: u64 = 3600;
 pub static PROVIDERS: &[Provider] = &[
-    provider!(github,"GitHub",HOUR,["repos","prs","stars","followers"],
+    provider!(github, "GitHub", "username", &[], &["", "", "", ""],
+        HOUR,["repos","prs","stars","followers"],
         load => ["repos","followers","following"],
         prs => ["prs"], repositories => ["stars","forks","language"], issues => ["issues"]),
-    provider!(codeforces,"Codeforces",6*HOUR,["rating","maxrating"],
+    provider!(codeforces, "Codeforces", "username", &[], &[""],
+        6*HOUR,["rating","maxrating"],
         load => ["rating","maxrating","rank","maxrank"]),
-    provider!(codechef,"CodeChef",6*HOUR,["rating","maxrating"],
+    provider!(codechef, "CodeChef", "username", &[], &[""],
+        6*HOUR,["rating","maxrating"],
         load => ["rating","maxrating","stars","global_rank","country_rank"]),
-    provider!(leetcode,"LeetCode",6*HOUR,["rank"],
+    provider!(leetcode, "LeetCode", "username", &[], &["󰆥"],
+        6*HOUR,["rank"],
         load => ["rank","rating","easy","medium","hard","solved","acceptance","top_percent","contests"]),
-    provider!(anilist,"AniList",12*HOUR,["anime_count","episodes","manga_count","chapters"],
+    provider!(anilist, "AniList", "username", &[], &["󰑈", "󰈈", "󰂺", "󰈈"],
+        12*HOUR,["anime_count","episodes","manga_count","chapters"],
         load => ["anime_count","episodes","manga_count","chapters","watch_hours","anime_score","manga_score","favorite_genre"]),
-    provider!(simkl,"Simkl",24*HOUR,["movies_completed","movies_hours"],
+    provider!(simkl, "Simkl", "numeric ID", &["SIMKL_CLIENT_ID"], &["", "󰈈"],
+        24*HOUR,["movies_completed","movies_hours"],
         load => ["totalhours","movies_completed","movies_hours","anime_completed","anime_hours","tv_completed","tv_hours"]),
-    provider!(myanimelist,"MyAnimeList",12*HOUR,["anime_total","anime_episodes","manga_total","manga_chapters"],
+    provider!(myanimelist, "MyAnimeList", "username", &[], &["", "󰈈", "󰂺", "󰈈"],
+        12*HOUR,["anime_total","anime_episodes","manga_total","manga_chapters"],
         load => ["anime_total","anime_episodes","anime_completed","anime_days","anime_score","anime_watching","anime_planned","anime_dropped",
                 "manga_total","manga_chapters","manga_volumes","manga_completed","manga_days","manga_score","manga_reading","manga_planned","manga_dropped"]),
-    provider!(instagram,"Instagram",6*HOUR,["followers","following"],
+    provider!(instagram, "Instagram", "username", &[], &["", ""],
+        6*HOUR,["followers","following"],
         load => ["followers","following","posts","verified","bio"]),
-    provider!(reddit,"Reddit",6*HOUR,["link_karma","comment_karma"],
+    provider!(reddit, "Reddit", "username", &[], &["", ""],
+        6*HOUR,["link_karma","comment_karma"],
         load => ["link_karma","comment_karma","total_karma","age_days"]),
-    provider!(steam,"Steam",24*HOUR,["total_games","total_hours"],
+    provider!(steam, "Steam", "numeric ID", &["STEAM"], &["󰊖", "󰥔"],
+        24*HOUR,["total_games","total_hours"],
         load => ["total_games","total_hours"], level => ["level"],recent => ["recent_games","top_recent_game"]),
-    provider!(twitter,"Twitter",6*HOUR,["followers"],load => ["followers"]),
-    provider!(discord,"Discord",15,["status"],load => ["status"]),
+    provider!(twitter, "Twitter", "username", &["TWITTER"], &[""],
+        6*HOUR,["followers"],load => ["followers"]),
+    provider!(discord, "Discord", "numeric ID", &[], &["", "", "", "", ""],
+        15,["status"],load => ["status"]),
 ];
 
 pub fn find(id: &str) -> Result<&'static Provider> {
@@ -84,6 +101,14 @@ pub struct Report {
 }
 
 impl Provider {
+    pub fn hint(&self) -> String {
+        if self.required.is_empty() {
+            String::new()
+        } else {
+            format!(" [needs {}]", self.required.join(", "))
+        }
+    }
+
     pub fn metrics(&self) -> impl Iterator<Item = &'static str> {
         self.sources.iter().flat_map(|s| s.metrics.iter().copied())
     }
@@ -99,15 +124,17 @@ impl Provider {
             .ok_or_else(|| FetchError::invalid_param(self.label, metric))
     }
 
-    pub fn collect(&self, user: &str, metrics: &[&str], mode: Mode) -> Result<Report> {
+    pub async fn collect(&self, profile: &Profile, metrics: &[&str], mode: Mode) -> Result<Report> {
+        let user = profile.username.trim();
+        let ttl = profile.ttl(self)?;
         let mut report = Report::default();
         for source in self.sources {
             if !metrics.is_empty() && !metrics.iter().any(|name| source.metrics.contains(name)) {
                 continue;
             }
             let resource = source.metrics[0];
-            let cache = Cache::new(self.id, resource, self.ttl)?;
-            match cache.fetch(user, mode, || (source.load)(user)) {
+            let cache = Cache::new(self.id, resource, ttl)?;
+            match cache.fetch(user, mode, || (source.load)(user)).await {
                 Ok(result) => {
                     report.cached |= result.origin != Origin::Live;
                     report.stale |= result.origin == Origin::Stale;

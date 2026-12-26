@@ -1,4 +1,5 @@
 //! Public Reddit profiles may require an OAuth access token.
+use crate::cache::Snapshot;
 use crate::{
     config,
     error::{FetchError, Result},
@@ -18,20 +19,21 @@ struct Karma {
     created_utc: Option<f64>,
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let name = http::encode(user);
     let body = if let Some(token) = config::token("REDDIT_TOKEN") {
         http::get(
             &format!("https://oauth.reddit.com/user/{name}/about"),
             Some(&token),
-        )?
+        )
+        .await?
     } else {
         match http::get(
             &format!("https://www.reddit.com/user/{name}/about.json"),
             None,
-        ) {
+        )
+        .await
+        {
             Err(FetchError::Network(e))
                 if matches!(e.status().map(|s| s.as_u16()), Some(401 | 403)) =>
             {

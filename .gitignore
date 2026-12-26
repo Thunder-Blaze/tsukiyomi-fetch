@@ -1,4 +1,5 @@
 tsukiyomi.cache
 tsukiyomi-fetch.conf
+tsukiyomi-fetch.toml
 **/target
 .env

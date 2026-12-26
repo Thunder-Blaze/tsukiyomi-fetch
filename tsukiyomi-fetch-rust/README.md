@@ -34,6 +34,15 @@ cargo install tsukiyomi-fetch
 
 ## Usage
 
+Run `tsukiyomi-fetch --setup` to edit TOML profiles. A legacy `.conf` is supported until you run `tsukiyomi-fetch migrate`. Run `tsukiyomi-fetch --list` to see all metrics or `tsukiyomi-fetch doctor` for live diagnostics.
+
+```bash
+tsukiyomi-fetch all
+tsukiyomi-fetch fetch github leetcode
+tsukiyomi-fetch refresh --all
+tsukiyomi-fetch all --offline
+```
+
 ### Wrapper Commands
 
 Wrappers provide ready-to-use commands for fetching and formatting stats from supported platforms.

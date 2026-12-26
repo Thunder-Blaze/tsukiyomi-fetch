@@ -76,7 +76,8 @@ Tsukiyomi-Fetch/
 │       │   ├── simkl.rs              # Simkl watch time statistics
 │       │   ├── steam.rs              # Game library and playtime
 │       │   └── twitter.rs            # Twitter followers
-│       ├── config.rs              # Configuration file handler
+│       ├── cli.rs                  # Command parsing and selection
+│       ├── config.rs               # TOML profiles and migration
 │       ├── cache.rs                # Intelligent caching system
 │       ├── http.rs                 # HTTP client and utilities
 │       ├── error.rs                # Error handling and types
@@ -163,22 +164,35 @@ fastfetch
 
 Run `tsukiyomi-fetch --version` to check which binary is installed. For an isolated Rust configuration and cache, export `TSUKIYOMI_HOME` with an absolute directory path. The CLI will use that directory in place of your home directory for the paths below.
 
-The configuration is stored at `~/.config/fastfetch/tsukiyomi-fetch.conf` and is generated on running `--setup`:
+Run `tsukiyomi-fetch --setup` to create or update `~/.config/fastfetch/tsukiyomi-fetch.toml`. Legacy `tsukiyomi-fetch.conf` profiles still work when there is no TOML file. Run `tsukiyomi-fetch migrate` to copy recognized profiles into a new TOML file. Migration leaves the original intact and refuses to overwrite an existing TOML file.
 
-```ini
-GitHub=your-username
-Instagram=your.username
-Codeforces=your_handle
-CodeChef=your_handle
-LeetCode=your_username
-AniList=YourUsername
-MyAnimeList=YourUsername
-Reddit=your_username
-Simkl=1234567  # Your Simkl User ID (see more below)
-Steam=1234567 # Your Steam ID (see more below)
-Twitter=your_username
-Discord=your_discord_id  # Your Discord ID (see more below)
+```toml
+[github]
+username = "octocat"
+cache = "1h"
+color = "green"
+icons = ["repos", "PRs", "stars", "followers"]
+
+[leetcode]
+username = "neal_wu"
+cache = "6h"
 ```
+
+Use lowercase provider names and quote usernames, including numeric IDs. The optional `cache` field takes a whole number followed by `s`, `m`, `h`, or `d`. Set `cache = "0s"` to require a live request on normal reads.
+
+### Batch commands
+
+```bash
+tsukiyomi-fetch --list
+tsukiyomi-fetch all
+tsukiyomi-fetch fetch github leetcode
+tsukiyomi-fetch refresh --all
+tsukiyomi-fetch all --offline
+```
+
+Batch requests run up to four providers concurrently. Output follows the requested order and includes successful results even when another provider fails. Refresh checks every endpoint for the selected profiles and respects rate-limit cooldowns.
+
+### Credentials
 
 Set only the credentials you need in `~/.config/fastfetch/.env` or export them in your shell. Exported values take precedence. The Bash scripts read unquoted `NAME=value` lines for AniList and Simkl.
 

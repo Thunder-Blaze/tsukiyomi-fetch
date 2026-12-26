@@ -1,4 +1,5 @@
 //! CodeChef renders ratings on public profile pages.
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -45,11 +46,9 @@ fn ratings(html: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let url = format!("https://www.codechef.com/users/{}", http::encode(user));
-    ratings(&http::get(&url, None)?).map(Snapshot::new)
+    ratings(&http::get(&url, None).await?).map(Snapshot::new)
 }
 
 #[cfg(test)]

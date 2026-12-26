@@ -114,7 +114,7 @@ impl Cache {
         })
     }
 
-    fn lock(&self) -> std::io::Result<File> {
+    async fn lock(&self) -> std::io::Result<File> {
         fs::create_dir_all(self.path.parent().expect("cache path includes directory"))?;
         let file = File::options()
             .create(true)
@@ -122,15 +122,39 @@ impl Cache {
             .read(true)
             .write(true)
             .open(self.path.with_extension("lock"))?;
-        file.lock()?;
-        Ok(file)
+        let start = tokio::time::Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(file),
+                Err(fs::TryLockError::Error(e)) => return Err(e),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed().as_secs() >= 25 => {
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                Err(fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(40)).await
+                }
+            }
+        }
     }
 
-    pub fn fetch(
+    // Persist quota backoff across consecutive CLI invocations. A force refresh
+    // bypasses cached values but still observes the server's retry window.
+    fn cooldown(&self) -> Option<u64> {
+        let until = fs::read_to_string(self.path.with_extension("retry"))
+            .ok()?
+            .parse::<i64>()
+            .ok()?;
+        let remaining = until.saturating_sub(Utc::now().timestamp());
+        (1..=86_400)
+            .contains(&remaining)
+            .then_some(remaining as u64)
+    }
+
+    pub async fn fetch<F: Future<Output = Result<Snapshot>>>(
         &self,
         user: &str,
         mode: Mode,
-        load: impl FnOnce() -> Result<Snapshot>,
+        load: impl FnOnce() -> F,
     ) -> Result<Fetched> {
         if let Some(hit) = self.lookup(user, mode) {
             return Ok(hit);
@@ -140,11 +164,30 @@ impl Cache {
         }
         // Keep the handle alive across the request. A waiting caller checks the cache
         // again so simultaneous Fastfetch invocations share a successful refresh.
-        let lock = self.lock();
+        let lock = self.lock().await;
+        if let Err(e) = &lock
+            && e.kind() == std::io::ErrorKind::TimedOut
+        {
+            return Err(FetchError::cache(
+                "Another process is still refreshing this profile",
+            ));
+        }
         if let Some(hit) = self.lookup(user, mode) {
             return Ok(hit);
         }
-        let data = match load() {
+        let loaded = if let Some(seconds) = self.cooldown() {
+            Err(FetchError::RateLimited { seconds })
+        } else {
+            let result = load().await;
+            if let Err(FetchError::RateLimited { seconds }) = &result
+                && lock.is_ok()
+            {
+                let until = Utc::now().timestamp() + *seconds as i64;
+                let _ = fs::write(self.path.with_extension("retry"), until.to_string());
+            }
+            result
+        };
+        let data = match loaded {
             Ok(data) if data.values.is_empty() => {
                 return Err(FetchError::cache("No metrics returned"));
             }
@@ -195,63 +238,102 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn rating() -> Result<Snapshot> {
+    async fn rating() -> Result<Snapshot> {
         Ok(Snapshot::new(vec![(
             "rank",
             "legendary grandmaster".into(),
         )]))
     }
 
-    #[test]
-    fn handles_spaces_expiration_wrong_accounts_and_corruption() {
+    #[tokio::test]
+    async fn handles_spaces_expiration_wrong_accounts_and_corruption() {
         let dir = tempfile::tempdir().unwrap();
         let mut cache = Cache {
             path: dir.path().join("test.json"),
             ttl: 600,
         };
         let user = "my profile";
-        assert!(cache.fetch(user, Mode::Offline, || panic!()).is_err());
-        cache.fetch(user, Mode::Normal, rating).unwrap();
-        let hit = cache.fetch(user, Mode::Normal, || panic!()).unwrap();
+        assert!(
+            cache
+                .fetch(user, Mode::Offline, || async { panic!() })
+                .await
+                .is_err()
+        );
+        cache.fetch(user, Mode::Normal, rating).await.unwrap();
+        let hit = cache
+            .fetch(user, Mode::Normal, || async { panic!() })
+            .await
+            .unwrap();
         assert_eq!(hit.data.values["rank"], "legendary grandmaster");
         assert_eq!(hit.origin, Origin::Cache);
-        assert!(cache.fetch("other", Mode::Offline, || panic!()).is_err());
+        assert!(
+            cache
+                .fetch("other", Mode::Offline, || async { panic!() })
+                .await
+                .is_err()
+        );
         cache.ttl = 0;
         assert_eq!(
             cache
-                .fetch(user, Mode::Offline, || panic!())
+                .fetch(user, Mode::Offline, || async { panic!() })
+                .await
                 .unwrap()
                 .origin,
             Origin::Stale
         );
         fs::write(&cache.path, "{").unwrap();
         assert_eq!(
-            cache.fetch(user, Mode::Normal, rating).unwrap().origin,
+            cache
+                .fetch(user, Mode::Normal, rating)
+                .await
+                .unwrap()
+                .origin,
             Origin::Live
         );
     }
 
-    #[test]
-    fn simultaneous_misses_share_one_request() {
+    #[tokio::test]
+    async fn rate_limits_are_shared_and_only_normal_mode_uses_stale_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache {
+            path: dir.path().join("rate.json"),
+            ttl: 120,
+        };
+        cache.fetch("user", Mode::Normal, rating).await.unwrap();
+        let mut saved = cache.read("user").unwrap();
+        saved.timestamp -= 130_000;
+        write_atomic(&cache.path, &saved).unwrap();
+        let stale = cache
+            .fetch("user", Mode::Normal, || async {
+                Err(FetchError::RateLimited { seconds: 20 })
+            })
+            .await
+            .unwrap();
+        assert_eq!(stale.origin, Origin::Stale);
+        assert!(matches!(
+            cache
+                .fetch("user", Mode::Refresh, || async { panic!() })
+                .await,
+            Err(FetchError::RateLimited { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn simultaneous_misses_share_one_request() {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache {
             path: dir.path().join("test.json"),
             ttl: 60,
         };
         let count = AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..8 {
-                scope.spawn(|| {
-                    cache
-                        .fetch("user", Mode::Normal, || {
-                            count.fetch_add(1, Ordering::Relaxed);
-                            std::thread::sleep(std::time::Duration::from_millis(15));
-                            rating()
-                        })
-                        .unwrap();
-                });
-            }
+        let tasks = (0..8).map(|_| {
+            cache.fetch("user", Mode::Normal, || async {
+                count.fetch_add(1, Ordering::Relaxed);
+                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+                rating().await
+            })
         });
+        futures_util::future::try_join_all(tasks).await.unwrap();
         assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 }

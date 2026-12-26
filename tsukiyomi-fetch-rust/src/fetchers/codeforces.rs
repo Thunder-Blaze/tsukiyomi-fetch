@@ -32,6 +32,7 @@
 //! - Grandmaster: 2400-2999 (red)
 //! - International Grandmaster: 3000+ (red)
 
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -61,14 +62,12 @@ struct CFUser {
     max_rating: Option<i32>,
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://codeforces.com/api/user.info?handles={}",
         http::encode(user)
     );
-    let response: CFApi = serde_json::from_str(&http::get(&url, None)?)?;
+    let response: CFApi = serde_json::from_str(&http::get(&url, None).await?)?;
     let info = response
         .result
         .first()

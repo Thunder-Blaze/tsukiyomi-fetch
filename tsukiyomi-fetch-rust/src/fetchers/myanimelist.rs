@@ -1,4 +1,5 @@
 //! MyAnimeList statistics from Jikan, with a public profile fallback.
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -104,16 +105,14 @@ fn profile(html: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let name = http::encode(user);
     let url = format!("https://api.jikan.moe/v4/users/{name}/statistics");
-    if let Ok(stats) = http::get(&url, None).and_then(|body| jikan(&body)) {
+    if let Ok(stats) = http::get(&url, None).await.and_then(|body| jikan(&body)) {
         return Ok(Snapshot::new(stats));
     }
     let url = format!("https://myanimelist.net/profile/{name}");
-    Ok(Snapshot::new(profile(&http::get(&url, None)?)?).with_note("Public profile fallback"))
+    Ok(Snapshot::new(profile(&http::get(&url, None).await?)?).with_note("Public profile fallback"))
 }
 
 #[cfg(test)]

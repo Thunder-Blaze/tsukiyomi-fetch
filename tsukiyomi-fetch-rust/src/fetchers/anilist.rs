@@ -22,6 +22,7 @@
 //! Uses the AniList GraphQL API: `https://graphql.anilist.co`
 //! Queries user statistics including media list counts and consumption totals.
 
+use crate::cache::Snapshot;
 use crate::{config, error::Result, http};
 use serde::Deserialize;
 
@@ -78,16 +79,15 @@ struct MangaStats {
     chapters_read: u32,
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
+pub async fn load(user: &str) -> Result<Snapshot> {
     let query = "query ($name: String) { User(name: $name) { statistics { anime { count episodesWatched minutesWatched meanScore genres(limit: 1, sort: [COUNT_DESC]) { genre } } manga { count chaptersRead meanScore } } } }";
     let body = http::graphql(
         "https://graphql.anilist.co",
         query,
         user,
         config::token("ANILIST").as_deref(),
-    )?;
+    )
+    .await?;
     let response: AniListResponse = serde_json::from_str(&body)?;
     let stats = response.data.user.statistics;
     let mut values = vec![

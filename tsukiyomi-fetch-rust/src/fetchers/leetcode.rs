@@ -1,4 +1,5 @@
 //! Global profile ranking and contest rating are different LeetCode metrics.
+use crate::cache::Snapshot;
 use crate::{
     error::{FetchError, Result},
     http,
@@ -98,16 +99,9 @@ fn stats(body: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-use crate::cache::Snapshot;
-
-pub fn load(user: &str) -> Result<Snapshot> {
-    stats(&http::graphql(
-        "https://leetcode.com/graphql/",
-        QUERY,
-        user,
-        None,
-    )?)
-    .map(Snapshot::new)
+pub async fn load(user: &str) -> Result<Snapshot> {
+    stats(&http::graphql("https://leetcode.com/graphql/", QUERY, user, None).await?)
+        .map(Snapshot::new)
 }
 
 #[cfg(test)]

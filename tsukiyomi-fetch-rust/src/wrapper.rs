@@ -1,63 +1,28 @@
-use crate::{constants, fetchers::Provider};
+use crate::fetchers::Provider;
 use std::collections::BTreeMap;
 
-fn parse_color_code(color: &str) -> &str {
-    match color.to_lowercase().as_str() {
-        "black" => "30",
-        "red" => "31",
-        "green" => "32",
-        "yellow" => "33",
-        "blue" => "34",
-        "magenta" => "35",
-        "cyan" => "36",
-        "white" => "37",
-        _ => "36", // default to cyan
+pub fn color_code(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "black" => Some("30"),
+        "red" => Some("31"),
+        "green" => Some("32"),
+        "yellow" => Some("33"),
+        "blue" => Some("34"),
+        "magenta" => Some("35"),
+        "cyan" => Some("36"),
+        "white" => Some("37"),
+        _ => None,
     }
 }
 
-/// Extract --color and --icon values from command line arguments
-///
-/// Parses the command line arguments to extract color and icon customizations
-/// for the wrapper mode output formatting.
-///
-/// # Arguments
-/// * `args` - Command line arguments as a slice of strings
-///
-/// # Returns
-/// A tuple containing:
-/// * `String` - ANSI color code for text coloring
-/// * `Vec<String>` - List of custom icons to use
-fn parse_args(args: &[String]) -> (String, Vec<String>) {
-    let mut color = String::from("36"); // default to cyan
-    let mut icons = Vec::new();
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--color" => {
-                if let Some(c) = args.get(i + 1) {
-                    color = parse_color_code(c).to_string();
-                    i += 1;
-                }
-            }
-            "--icon" | "--icons" => {
-                if let Some(icon) = args.get(i + 1) {
-                    icons.push(icon.clone());
-                    i += 1;
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-
-    (color, icons)
-}
-
-pub fn render(p: &Provider, values: &BTreeMap<String, String>, args: &[String]) -> String {
-    let (color_code, icons) = parse_args(args);
-    let platform_defaults = constants::get_platform_icons(p.id);
-
+pub fn render(
+    p: &Provider,
+    values: &BTreeMap<String, String>,
+    color: &str,
+    icons: &[String],
+) -> String {
+    let color_code = color_code(color).unwrap_or("36");
+    let platform_defaults = p.icons;
     let icon = |i: usize| {
         let glyph = icons
             .get(i)
