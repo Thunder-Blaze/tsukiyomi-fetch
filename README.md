@@ -29,7 +29,7 @@ Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashbo
 ## Features
 
 - **Beautiful Interface**: Minimal and clean Fastfetch configuration with an optional pack of 50+ anime images
-- **Multi-Platform Stats**: Statistics from 16 platforms
+- **Multi-Platform Stats**: Statistics from 20 platforms
 - **Performance Optimized**: 
   - Rust-powered backend for blazing fast execution
   - Atomic cache files with provider-specific lifetimes
@@ -203,6 +203,17 @@ Batch requests run up to four providers concurrently. Output follows the request
 
 Monkeytype `wpm` is the fastest 60-second personal best across test settings. `accuracy` is the accuracy of that same attempt. If a profile has no result for a time control, the metric is unavailable.
 
+### Music and coding time
+
+| TOML section | `username` | Metrics and requirements |
+| --- | --- | --- |
+| `[listenbrainz]` | Public [ListenBrainz](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) handle | `listens` and playback metadata. No key required. |
+| `[lastfm]` | [Last.fm](https://www.last.fm/api/show/user.getRecentTracks) handle | `scrobbles`, `top_artist` and playback metadata. Set `LASTFM_API_KEY`. |
+| `[spotify]` | `"me"` | [Playback](https://developer.spotify.com/documentation/web-api/reference/get-the-users-currently-playing-track), [top artists and tracks](https://developer.spotify.com/documentation/web-api/reference/get-users-top-artists-and-tracks). Set `SPOTIFY_ACCESS_TOKEN`. |
+| `[wakatime]` | `"current"` or a username | [Last seven days](https://wakatime.com/developers) of `hours`, `seconds`, `daily_hours`, `language` and `editor`. Set `WAKATIME_API_KEY`. |
+
+For playback use `now_playing`, `status`, `artist`, `track` or `album`. Idle players have no track fields. Playback is cached for at most 15 seconds. Spotify accepts a user OAuth access token with `user-read-currently-playing` for playback and `user-top-read` for `top_artist`, `top_artists`, `top_track` and `top_tracks`. Replace expired tokens in the environment or the credentials file. Only text metadata is requested.
+
 ### Credentials
 
 Set only the credentials you need in `~/.config/fastfetch/.env` or export them in your shell. Exported values take precedence. The Bash scripts read unquoted `NAME=value` lines for AniList and Simkl.
@@ -214,6 +225,9 @@ SIMKL_TOKEN=your_simkl_access_token
 REDDIT_TOKEN=your_reddit_oauth_access_token
 TWITTER=your_x_bearer_token
 STEAM=your_steam_api_key
+LASTFM_API_KEY=your_lastfm_api_key
+SPOTIFY_ACCESS_TOKEN=your_spotify_user_access_token
+WAKATIME_API_KEY=your_wakatime_api_key
 ```
 
 - Simkl requires a [client ID](https://simkl.com/settings/developer/new/) even for public profiles. Add `SIMKL_TOKEN` for a private profile you have permission to read. See [Simkl statistics](https://api.simkl.org/api-reference/simkl/get-user-stats).

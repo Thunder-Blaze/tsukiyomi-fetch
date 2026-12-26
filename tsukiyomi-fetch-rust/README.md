@@ -75,6 +75,7 @@ You can customize wrapper output with flags:
 - LeetCode, AtCoder, Stack Overflow, Chess.com, and Monkeytype
 - AniList, MyAnimeList, and Simkl
 - Instagram, Reddit, Steam, and X (Twitter)
+- Last.fm, ListenBrainz, Spotify, and WakaTime
 
 See the [configuration guide](https://github.com/Thunder-Blaze/Tsukiyomi-Fetch#configuration-file) for credentials and supported metrics.
 

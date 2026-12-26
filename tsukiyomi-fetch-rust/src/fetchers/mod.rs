@@ -6,14 +6,19 @@ mod codeforces;
 mod discord;
 mod github;
 mod instagram;
+mod lastfm;
 mod leetcode;
+mod listenbrainz;
 mod monkeytype;
 mod myanimelist;
+mod playback;
 mod reddit;
 mod simkl;
+mod spotify;
 mod stackoverflow;
 mod steam;
 mod twitter;
+mod wakatime;
 
 use crate::config::Profile;
 use crate::{
@@ -96,6 +101,19 @@ pub static PROVIDERS: &[Provider] = &[
     provider!(monkeytype, "Monkeytype", "username", &[], &["WPM","ACC","Tests"],
         6*HOUR,["wpm","accuracy","tests"],
         load => ["tests","hours","streak","wpm","accuracy","wpm15","wpm30","wpm60","wpm120"]),
+    provider!(lastfm, "Last.fm", "username", &["LASTFM_API_KEY"], &["♫","▶"],
+        HOUR,["scrobbles","now_playing"],
+        count => ["scrobbles"], playing => ["now_playing","status","artist","track","album"], top => ["top_artist"]),
+    provider!(listenbrainz, "ListenBrainz", "username", &[], &["♫","▶"],
+        HOUR,["listens","now_playing"],
+        count => ["listens"], playing => ["now_playing","status","artist","track","album"]),
+    provider!(spotify, "Spotify", "account (me)", &["SPOTIFY_ACCESS_TOKEN"], &["♫"],
+        6*HOUR,["now_playing"],
+        playing => ["now_playing","status","artist","track","album"],
+        artists => ["top_artist","top_artists"], tracks => ["top_track","top_tracks"]),
+    provider!(wakatime, "WakaTime", "username (or current)", &["WAKATIME_API_KEY"], &["Hours","Language"],
+        HOUR,["hours","language"],
+        load => ["hours","seconds","daily_hours","language","editor"]),
     provider!(discord, "Discord", "numeric ID", &[], &["", "", "", "", ""],
         15,["status"],load => ["status"]),
 ];
@@ -103,6 +121,7 @@ pub static PROVIDERS: &[Provider] = &[
 pub fn find(id: &str) -> Result<&'static Provider> {
     let id = match id {
         "chess.com" | "chesscom" => "chess",
+        "last.fm" => "lastfm",
         _ => id,
     };
     PROVIDERS
@@ -153,7 +172,13 @@ impl Provider {
                 continue;
             }
             let resource = source.metrics[0];
-            let cache = Cache::new(self.id, resource, ttl)?;
+            // Playback changes much faster than listening totals and top artists.
+            let lifetime = if resource == "now_playing" {
+                ttl.min(15)
+            } else {
+                ttl
+            };
+            let cache = Cache::new(self.id, resource, lifetime)?;
             match cache.fetch(user, mode, || (source.load)(user)).await {
                 Ok(result) => {
                     report.cached |= result.origin != Origin::Live;
@@ -161,6 +186,13 @@ impl Provider {
                     report.notes.extend(result.data.note);
                     report.notes.extend(result.warning);
                     report.values.extend(result.data.values);
+                }
+                Err(err @ FetchError::Config { .. }) => {
+                    // Multiple endpoints can require the very same credential.
+                    let message = err.to_string();
+                    if !report.errors.contains(&message) {
+                        report.errors.push(message);
+                    }
                 }
                 Err(err) => report.errors.push(format!("{resource}: {err}")),
             }

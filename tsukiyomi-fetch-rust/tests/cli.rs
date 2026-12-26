@@ -131,3 +131,18 @@ fn invalid_requests_fail_without_fetching_or_exposing_credentials() {
     let (_, err) = home.run(&["all", "--offline"], false);
     assert!(!err.contains("secret-value"));
 }
+
+#[test]
+fn diagnostics_report_a_missing_key_only_once_across_endpoints() {
+    let home = Home::new();
+    home.config("[lastfm]\nusername='example'");
+    let result = Command::new(env!("CARGO_BIN_EXE_tsukiyomi-fetch"))
+        .env("TSUKIYOMI_HOME", home.0.path())
+        .env_remove("LASTFM_API_KEY")
+        .args(["doctor", "lastfm"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let out = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(out.matches("LASTFM_API_KEY").count(), 1);
+}
