@@ -33,7 +33,6 @@
 //! - International Grandmaster: 3000+ (red)
 
 use crate::{
-    cache, config,
     error::{FetchError, Result},
     http,
 };
@@ -45,6 +44,7 @@ struct CFApi {
     /// API response status ("OK" or "FAILED")
     status: String,
     /// Array of user objects (should contain exactly one user)
+    #[serde(default)]
     result: Vec<CFUser>,
 }
 
@@ -58,72 +58,29 @@ struct CFUser {
     max_rating: Option<i32>,
 }
 
-/// List of supported Codeforces statistics parameters
-const SUPPORTED_PARAMS: &[&str] = &["rating", "maxrating"];
-
-/// Fetch Codeforces user statistics for the specified parameter
-/// 
-/// This function retrieves Codeforces contest ratings using the official API.
-/// It handles cases where users haven't participated in rated contests yet.
-/// 
-/// # Arguments
-/// * `subparam` - The specific statistic to fetch (rating, maxrating)
-/// 
-/// # Returns
-/// * `Ok(String)` - The requested rating value as a string, or "Unrated" if not available
-/// * `Err(FetchError)` - Configuration error, network error, or unsupported parameter
-/// 
-/// # Errors
-/// * `InvalidParam` - If the requested parameter is not supported
-/// * `Config` - If Codeforces handle is not configured
-/// * `Network` - If API requests fail
-/// * `Api` - If Codeforces API returns an error response
-pub fn fetch(subparam: &str) -> Result<String> {
-    if !SUPPORTED_PARAMS.contains(&subparam) {
-        return Err(FetchError::invalid_param("Codeforces", subparam));
-    }
-
-    let username = config::get_config_value("Codeforces")
-        .ok_or_else(|| FetchError::config("Missing Codeforces handle. Run with --setup"))?;
-
-    let cache_key = format!("cf_{}", subparam);
-
-    if let Ok(Some(cached)) = cache::get_cached(&cache_key, &username) {
-        return Ok(cached);
-    }
-
-    let url = http::endpoints::CODEFORCES_USER.url(&[&username]);
-    let response_text = http::get_with_retry(&url, None)?;
-    let response: CFApi = serde_json::from_str(&response_text)?;
-
-    if response.status != "OK" {
-        return Err(FetchError::api("Codeforces", "API returned non-OK status"));
-    }
-
-    let user_info = response
-        .result
-        .first()
-        .ok_or_else(|| FetchError::api("Codeforces", "No user data in response"))?;
-
-    // Cache both values when we fetch them
-    let entries = vec![
-        (
-            "cf_rating".to_string(),
-            user_info.rating.unwrap_or(0).to_string(),
-        ),
-        (
-            "cf_maxrating".to_string(),
-            user_info.max_rating.unwrap_or(0).to_string(),
-        ),
-    ];
-
-    cache::save_multiple_cache(&entries, &username)?;
-
-    let value = match subparam {
-        "rating" => user_info.rating.unwrap_or(0).to_string(),
-        "maxrating" => user_info.max_rating.unwrap_or(0).to_string(),
-        _ => unreachable!(), // Already validated above
-    };
-
-    Ok(value)
+pub fn fetch(metric: &str) -> Result<String> {
+    super::cached(
+        "Codeforces",
+        "cf",
+        metric,
+        &["rating", "maxrating"],
+        |user| {
+            let url = format!(
+                "https://codeforces.com/api/user.info?handles={}",
+                http::encode(user)
+            );
+            let response: CFApi = serde_json::from_str(&http::get(&url, None)?)?;
+            let info = response
+                .result
+                .first()
+                .filter(|_| response.status == "OK")
+                .ok_or_else(|| FetchError::api("Codeforces", "No user data"))?;
+            let rating =
+                |value: Option<i32>| value.map_or_else(|| "Unrated".into(), |r| r.to_string());
+            Ok(vec![
+                ("rating", rating(info.rating)),
+                ("maxrating", rating(info.max_rating)),
+            ])
+        },
+    )
 }

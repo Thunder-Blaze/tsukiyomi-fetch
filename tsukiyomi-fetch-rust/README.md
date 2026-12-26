@@ -1,6 +1,6 @@
 # tsukiyomi-fetch
 
-`tsukiyomi-fetch` is a performance-optimized Rust-powered stats fetcher with intelligent caching and asynchronous API calls.  
+`tsukiyomi-fetch` is a performance-optimized Rust-powered stats fetcher with 24-hour caching and HTTP retries.
 It is designed to integrate seamlessly with [Fastfetch](https://github.com/fastfetch-cli/fastfetch), providing wrappers for fetching and formatting platform statistics with minimal latency.
 
 ---
@@ -9,7 +9,7 @@ It is designed to integrate seamlessly with [Fastfetch](https://github.com/fastf
 
 - Rust-powered backend for blazing fast execution  
 - Intelligent caching system with 24-hour TTL  
-- Asynchronous API calls for minimal latency  
+- Timeouts and retries for transient HTTP errors
 - Wrapper commands for easy usage  
 - Customizable output formatting (icon colors, glyphs, etc.)  
 - Supports multiple platforms out of the box
@@ -63,8 +63,11 @@ You can customize wrapper output with flags:
 - Discord  
 - Codeforces  
 - CodeChef  
-- LeetCode  
-- (more coming soon)
+- LeetCode
+- AniList, MyAnimeList, and Simkl
+- Instagram, Reddit, Steam, and X (Twitter)
+
+See the [configuration guide](https://github.com/Thunder-Blaze/Tsukiyomi-Fetch#configuration-file) for credentials and supported metrics.
 
 ---
 

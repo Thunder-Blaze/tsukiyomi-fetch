@@ -1,7 +1,7 @@
 //! # Tsukiyomi-Fetch
 //!
 //! A fast, multi-platform statistics fetcher written in Rust.
-//! 
+//!
 //! Tsukiyomi-Fetch is a command-line tool that retrieves user statistics from various platforms
 //! including GitHub, Codeforces, CodeChef, LeetCode, AniList, and many others. It features
 //! intelligent caching, configurable output formatting, and a wrapper mode for integration
@@ -35,24 +35,10 @@ mod cache;
 mod config;
 mod constants;
 mod error;
+mod fetchers;
 mod http;
-mod fetchers {
-    pub mod anilist;
-    pub mod codechef;
-    pub mod codeforces;
-    pub mod discord;
-    pub mod github;
-    pub mod instagram;
-    pub mod leetcode;
-    pub mod myanimelist;
-    pub mod reddit;
-    pub mod simkl;
-    pub mod steam;
-    pub mod twitter;
-}
 mod wrapper;
 
-use dotenv::dotenv;
 use error::Result;
 use std::env;
 
@@ -76,17 +62,20 @@ fn print_help() {
     println!("    github       GitHub statistics (repos, followers, following, stars, forks, prs)");
     println!("    codeforces   Codeforces ratings (rating, maxrating)");
     println!("    codechef     CodeChef ratings (rating, maxrating)");
-    println!("    leetcode     LeetCode statistics (rank)");
+    println!("    leetcode     LeetCode statistics (rank, rating)");
     println!("    anilist      AniList statistics (anime_count, manga_count, episodes, chapters)");
-    println!("    simkl        Simkl statistics (movies, tv, anime with completed/hours)");
+    println!(
+        "    simkl        Simkl statistics (totalhours or movies, tv, anime with completed/hours)"
+    );
     println!("    myanimelist  MyAnimeList statistics (anime_total, manga_total, etc.)");
     println!("    instagram    Instagram statistics (followers, following)");
-    println!("    reddit       Reddit statistics (link karma, comment karma)");
+    println!("    reddit       Reddit statistics (link_karma, comment_karma)");
     println!("    steam        Steam statistics (total_games, total_hours)");
     println!("    twitter      Twitter statistics (followers)");
     println!("    discord      Discord statistics (status)");
     println!();
     println!("OPTIONS:");
+    println!("    --version, -V   Show version");
     println!("    --setup      Interactive configuration setup");
     println!("    --help, -h   Show this help message");
     println!();
@@ -96,7 +85,7 @@ fn print_help() {
     println!();
     println!("EXAMPLES:");
     println!("    tsukiyomi-fetch github repos");
-    println!("    tsukiyomi-fetch wrapper github --color cyan --icon  --icon ");
+    println!("    tsukiyomi-fetch wrapper github --color cyan --icon R --icon P");
     println!("    tsukiyomi-fetch --setup");
 }
 
@@ -128,12 +117,16 @@ fn print_help() {
 /// tsukiyomi-fetch github repos
 ///
 /// # Use wrapper mode with custom styling
-/// tsukiyomi-fetch wrapper github --color cyan --icon 
+/// tsukiyomi-fetch wrapper github --color cyan --icon
 /// ```
 fn main() -> Result<()> {
-    dotenv().ok();
+    config::load_env();
     let args: Vec<_> = env::args().collect();
     if let Some(a) = args.get(1) {
+        if a == "--version" || a == "-V" {
+            println!("tsukiyomi-fetch {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         if a == "--help" || a == "-h" {
             print_help();
             return Ok(());
@@ -168,10 +161,7 @@ fn main() -> Result<()> {
         "codeforces" => fetchers::codeforces::fetch(sub)?,
         "codechef" => fetchers::codechef::fetch(sub)?,
         "leetcode" => fetchers::leetcode::fetch(sub)?,
-        "simkl" => {
-            let stat_type = sub2.unwrap_or("completed");
-            fetchers::simkl::fetch(sub, &stat_type)?
-        }
+        "simkl" => fetchers::simkl::fetch(sub, sub2)?,
         "anilist" => fetchers::anilist::fetch(sub)?,
         "myanimelist" => fetchers::myanimelist::fetch(sub)?,
         "instagram" => fetchers::instagram::fetch(sub)?,

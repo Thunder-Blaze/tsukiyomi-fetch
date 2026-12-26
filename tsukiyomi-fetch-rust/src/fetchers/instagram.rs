@@ -1,80 +1,85 @@
-//! # Instagram Statistics Fetcher
-//!
-//! This module handles fetching user statistics from Instagram by parsing
-//! the web profile information. It retrieves follower and following counts
-//! from publicly available profile data.
-//!
-//! ## Supported Parameters
-//!
-//! - `followers`: Number of followers
-//! - `following`: Number of accounts being followed
-//!
-//! ## Implementation
-//!
-//! Uses Instagram's web profile API endpoint to retrieve basic user statistics.
-//! This approach works for public profiles without requiring authentication.
-
+//! Use exact profile counts when available. Public pages can show rounded labels.
 use crate::{
-    cache, config,
     error::{FetchError, Result},
     http,
 };
+use regex::Regex;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-struct InstagramData {
-    data: UserData,
+struct Response {
+    data: Data,
 }
-
 #[derive(Deserialize)]
-struct UserData {
-    user: InstagramUser,
+struct Data {
+    user: Profile,
 }
-
 #[derive(Deserialize)]
-struct InstagramUser {
-    edge_followed_by: CountWrapper, // followers
-    edge_follow: CountWrapper,      // following
+struct Profile {
+    edge_followed_by: Count,
+    edge_follow: Count,
 }
-
 #[derive(Deserialize)]
-struct CountWrapper {
-    count: u32,
+struct Count {
+    count: u64,
 }
 
-pub fn fetch(subparam: &str) -> Result<String> {
-    let user = config::get_config_value("Instagram")
-        .ok_or_else(|| FetchError::config("Missing Instagram username. Run with --setup"))?;
+fn public_counts(html: &str) -> Result<super::Stats> {
+    // Only inspect the profile description, never arbitrary numbers in a bio.
+    let tag = Regex::new(r#"(?i)<meta\s+[^>]*property=["']og:description["'][^>]*>"#)?;
+    let counts = Regex::new(
+        r#"(?i)\scontent=["']\s*([0-9][0-9,.]*[KMB]?)\s+Followers?,\s*([0-9][0-9,.]*[KMB]?)\s+Following\b"#,
+    )?;
+    let values = tag
+        .find(html)
+        .and_then(|m| counts.captures(m.as_str()))
+        .ok_or_else(|| FetchError::api("Instagram", "Public profile counts unavailable"))?;
+    Ok(vec![
+        ("followers", values[1].replace(',', "")),
+        ("following", values[2].replace(',', "")),
+    ])
+}
 
-    let key = format!("ig_{}", subparam);
-    if let Ok(Some(cached)) = cache::get_cached(&key, &user) {
-        return Ok(cached);
+pub fn fetch(metric: &str) -> Result<String> {
+    super::cached(
+        "Instagram",
+        "ig",
+        metric,
+        &["followers", "following"],
+        |user| {
+            let name = http::encode(user.trim_start_matches('@'));
+            let api =
+                format!("https://i.instagram.com/api/v1/users/web_profile_info/?username={name}");
+            if let Some(profile) =
+                http::get_with_headers(&api, &[("x-ig-app-id", "936619743392459")])
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<Response>(&raw).ok())
+                    .map(|r| r.data.user)
+            {
+                return Ok(vec![
+                    ("followers", profile.edge_followed_by.count.to_string()),
+                    ("following", profile.edge_follow.count.to_string()),
+                ]);
+            }
+            let url = format!("https://www.instagram.com/{name}/");
+            public_counts(&http::get_with_headers(
+                &url,
+                &[("Accept-Language", "en-US")],
+            )?)
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preserves_rounded_counts() {
+        let page = r#"<meta property="og:description" content="1.2M Followers, 1,234 Following, 3 Posts">"#;
+        assert_eq!(
+            public_counts(page).unwrap(),
+            [("followers", "1.2M".into()), ("following", "1234".into())]
+        );
+        assert!(public_counts("Login to see 100 Followers, 2 Following").is_err());
     }
-
-    let url = http::endpoints::INSTAGRAM_USER.url(&[&user]);
-
-    // Instagram requires specific headers
-    let response_text = http::HTTP_CLIENT
-        .get(&url)
-        .header("x-ig-app-id", "936619743392459")
-        .send()?
-        .error_for_status()
-        .map_err(|e| FetchError::api("Instagram", e.to_string()))?
-        .text()?;
-
-    let resp: InstagramData = serde_json::from_str(&response_text)?;
-
-    let followers = resp.data.user.edge_followed_by.count.to_string();
-    let following = resp.data.user.edge_follow.count.to_string();
-
-    cache::save_cache("ig_followers", &followers, &user)?;
-    cache::save_cache("ig_following", &following, &user)?;
-
-    let val = match subparam {
-        "followers" => followers,
-        "following" => following,
-        _ => return Err(FetchError::invalid_param("Instagram", subparam)),
-    };
-
-    Ok(val)
 }

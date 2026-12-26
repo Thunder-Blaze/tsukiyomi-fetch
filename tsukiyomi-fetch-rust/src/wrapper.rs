@@ -27,8 +27,6 @@
 //!
 //! This format is specifically designed to integrate with system information displays.
 
-use std::collections::HashMap;
-
 use crate::fetchers::{
     anilist, codechef, codeforces, discord, github, instagram, leetcode, myanimelist, reddit,
     simkl, steam, twitter,
@@ -38,29 +36,14 @@ use crate::{
     error::{FetchError, Result},
 };
 
-/// Helper function to safely fetch values, returning None on any error
-/// 
-/// This function converts any `Result<T>` to `Option<T>`, suppressing errors
-/// to ensure the wrapper mode continues working even if some platforms fail.
-/// 
-/// # Arguments
-/// * `result` - Any Result type from fetch operations
-/// 
-/// # Returns
-/// * `Some(T)` if the result was successful
-/// * `None` if there was any error
-fn safe_fetch<T>(result: crate::error::Result<T>) -> Option<T> {
-    result.ok()
-}
-
 /// Parse color name to ANSI color code
-/// 
+///
 /// Converts human-readable color names to ANSI escape sequence color codes
 /// for terminal text coloring. Defaults to cyan for unknown colors.
-/// 
+///
 /// # Arguments
 /// * `color` - Color name string (case-insensitive)
-/// 
+///
 /// # Returns
 /// ANSI color code as a string
 fn parse_color_code(color: &str) -> &str {
@@ -78,13 +61,13 @@ fn parse_color_code(color: &str) -> &str {
 }
 
 /// Extract --color and --icon values from command line arguments
-/// 
+///
 /// Parses the command line arguments to extract color and icon customizations
 /// for the wrapper mode output formatting.
-/// 
+///
 /// # Arguments
 /// * `args` - Command line arguments as a slice of strings
-/// 
+///
 /// # Returns
 /// A tuple containing:
 /// * `String` - ANSI color code for text coloring
@@ -102,7 +85,7 @@ fn parse_args(args: &[String]) -> (String, Vec<String>) {
                     i += 1;
                 }
             }
-            "--icon" => {
+            "--icon" | "--icons" => {
                 if let Some(icon) = args.get(i + 1) {
                     icons.push(icon.clone());
                     i += 1;
@@ -121,7 +104,7 @@ fn parse_args(args: &[String]) -> (String, Vec<String>) {
 /// This function fetches platform-specific data, applies color and icon customizations based on
 /// command-line arguments, and formats the output for integration with system information utilities
 /// like fastfetch and neofetch. It gracefully handles API failures by returning an empty string
-/// if any required data cannot be fetched.
+/// if required data cannot be fetched. GitHub metrics use independent endpoints.
 ///
 /// # Arguments
 /// * `platform` - The name of the platform to fetch data for (e.g., "github", "reddit").
@@ -141,197 +124,83 @@ pub fn run_wrapper(platform: &str, args: &[String]) -> Result<String> {
     let (color_code, icons) = parse_args(args);
     let platform_defaults = constants::get_platform_icons(platform);
 
-    let icon = |i: usize, fallback: &str| {
-        icons
+    let icon = |i: usize| {
+        let glyph = icons
             .get(i)
-            .cloned()
-            .or_else(|| platform_defaults.get(i).map(|s| s.to_string()))
-            .unwrap_or_else(|| fallback.to_string())
+            .map(String::as_str)
+            .or_else(|| platform_defaults.get(i).copied())
+            .unwrap_or_default();
+        format!("\x1b[0;{color_code}m{glyph}\x1b[0m")
     };
-    let color = |s: &str| format!("\x1b[0;{}m{}\x1b[0m", color_code, s);
 
-    match platform {
-        "codeforces" => {
-            match (
-                safe_fetch(codeforces::fetch("rating")),
-                safe_fetch(codeforces::fetch("maxrating")),
-            ) {
-                (Some(rating), Some(max)) => {
-                    Ok(format!("{} {} {}", rating, color(&icon(0, "")), max))
-                }
-                _ => Ok(String::new()), // Silent failure on any error
-            }
+    // Each group comes from one request. Stop on failure instead of retrying
+    // the same unavailable endpoint once per metric.
+    let group = |fetch: fn(&str) -> Result<String>, metrics: &[&str]| {
+        metrics
+            .iter()
+            .enumerate()
+            .map(|(i, metric)| fetch(metric).map(|value| format!("{} {value}", icon(i))))
+            .collect::<Result<Vec<_>>>()
+            .map(|values| values.join(" "))
+    };
+    let output = match platform {
+        "codeforces" | "codechef" => {
+            let fetch: fn(&str) -> Result<String> = if platform == "codeforces" {
+                codeforces::fetch
+            } else {
+                codechef::fetch
+            };
+            fetch("rating").and_then(|rating| {
+                fetch("maxrating").map(|max| format!("{rating} {} {max}", icon(0)))
+            })
         }
-
-        "codechef" => {
-            match (
-                safe_fetch(codechef::fetch("rating")),
-                safe_fetch(codechef::fetch("maxrating")),
-            ) {
-                (Some(rating), Some(max)) => {
-                    Ok(format!("{} {} {}", rating, color(&icon(0, "")), max))
-                }
-                _ => Ok(String::new()),
-            }
-        }
-
         "github" => {
-            match (
-                safe_fetch(github::fetch("repos")),
-                safe_fetch(github::fetch("prs")),
-                safe_fetch(github::fetch("stars")),
-                safe_fetch(github::fetch("followers")),
-            ) {
-                (Some(repos), Some(prs), Some(stars), Some(followers)) => Ok(format!(
-                    "{} {} {} {} {} {} {} {}",
-                    color(&icon(0, "")),
-                    repos,
-                    color(&icon(1, "")),
-                    prs,
-                    color(&icon(2, "")),
-                    stars,
-                    color(&icon(3, "")),
-                    followers
-                )),
-                _ => Ok(String::new()),
-            }
+            // Search and repository listing have separate limits. Keep available metrics.
+            let values = ["repos", "prs", "stars", "followers"]
+                .iter()
+                .enumerate()
+                .filter_map(|(i, metric)| {
+                    github::fetch(metric)
+                        .ok()
+                        .map(|value| format!("{} {value}", icon(i)))
+                })
+                .collect::<Vec<_>>();
+            Ok(values.join(" "))
         }
-
-        "anilist" => {
-            match (
-                safe_fetch(anilist::fetch("anime_count")),
-                safe_fetch(anilist::fetch("manga_count")),
-                safe_fetch(anilist::fetch("episodes")),
-                safe_fetch(anilist::fetch("chapters")),
-            ) {
-                (Some(anime), Some(manga), Some(episodes), Some(chapters)) => Ok(format!(
-                    "{} {} {} {} {} {} {} {}",
-                    color(&icon(0, "")),
-                    anime,
-                    color(&icon(1, "")),
-                    episodes,
-                    color(&icon(2, "")),
-                    manga,
-                    color(&icon(3, "")),
-                    chapters
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "simkl" => {
-            match (
-                safe_fetch(simkl::fetch("movies", "completed")),
-                safe_fetch(simkl::fetch("movies", "hours")),
-            ) {
-                (Some(movies), Some(hours)) => Ok(format!(
-                    "{} {} {} {}h",
-                    color(&icon(0, "")),
-                    movies,
-                    color(&icon(1, "")),
-                    hours
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "myanimelist" => {
-            match (
-                safe_fetch(myanimelist::fetch("anime_total")),
-                safe_fetch(myanimelist::fetch("manga_total")),
-                safe_fetch(myanimelist::fetch("anime_episodes")),
-                safe_fetch(myanimelist::fetch("manga_chapters")),
-            ) {
-                (Some(anime), Some(manga), Some(episodes), Some(chapters)) => Ok(format!(
-                    "{} {} {} {} {} {} {} {}",
-                    color(&icon(0, "")),
-                    anime,
-                    color(&icon(1, "")),
-                    episodes,
-                    color(&icon(2, "")),
-                    manga,
-                    color(&icon(3, "")),
-                    chapters
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "leetcode" => match safe_fetch(leetcode::fetch("rank")) {
-            Some(rank) => Ok(format!("{} {}", color(&icon(0, "󰆥")), rank)),
-            _ => Ok(String::new()),
-        },
-
-        "instagram" => {
-            match (
-                safe_fetch(instagram::fetch("followers")),
-                safe_fetch(instagram::fetch("following")),
-            ) {
-                (Some(followers), Some(following)) => Ok(format!(
-                    "{} {} {} {}",
-                    color(&icon(0, "")),
-                    followers,
-                    color(&icon(1, "")),
-                    following
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "reddit" => {
-            match (
-                safe_fetch(reddit::fetch("link_karma")),
-                safe_fetch(reddit::fetch("comment_karma")),
-            ) {
-                (Some(link_karma), Some(comment_karma)) => Ok(format!(
-                    "{} {} {} {}",
-                    color(&icon(0, "")),
-                    link_karma,
-                    color(&icon(1, "")),
-                    comment_karma,
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "steam" => {
-            match (
-                safe_fetch(steam::fetch("total_games")),
-                safe_fetch(steam::fetch("total_hours")),
-            ) {
-                (Some(total_games), Some(total_hours)) => Ok(format!(
-                    "{} {} {} {}",
-                    color(&icon(0, "")),
-                    total_games,
-                    color(&icon(1, "")),
-                    total_hours
-                )),
-                _ => Ok(String::new()),
-            }
-        }
-
-        "twitter" => match safe_fetch(twitter::fetch("followers")) {
-            Some(followers) => Ok(format!("{} {}", color(&icon(0, "")), followers,)),
-            _ => Ok(String::new()),
-        },
-
-        "discord" => match safe_fetch(discord::fetch("status")) {
-            Some(status) => {
-                let mut icons: HashMap<String, String> = HashMap::new();
-                icons.insert("NotFound".to_string(), color(&icon(0, "")));
-                icons.insert("Online".to_string(), color(&icon(1, "")));
-                icons.insert("Idle".to_string(), color(&icon(2, "")));
-                icons.insert("DoNotDisturb".to_string(), color(&icon(3, "")));
-                icons.insert("Offline".to_string(), color(&icon(4, "")));
-                Ok(format!(
-                    "{} {}",
-                    icons.get(&status).unwrap_or(&"NotFound".to_string()),
-                    format!(" {}", status)
-                ))
-            }
-            _ => Ok(String::new()),
-        },
-
-        _ => Err(FetchError::platform_not_found(platform)),
-    }
+        "anilist" => group(
+            anilist::fetch,
+            &["anime_count", "episodes", "manga_count", "chapters"],
+        ),
+        "myanimelist" => group(
+            myanimelist::fetch,
+            &[
+                "anime_total",
+                "anime_episodes",
+                "manga_total",
+                "manga_chapters",
+            ],
+        ),
+        "simkl" => group(
+            |stat| simkl::fetch("movies", Some(stat)),
+            &["completed", "hours"],
+        )
+        .map(|value| format!("{value}h")),
+        "leetcode" => group(leetcode::fetch, &["rank"]),
+        "instagram" => group(instagram::fetch, &["followers", "following"]),
+        "reddit" => group(reddit::fetch, &["link_karma", "comment_karma"]),
+        "steam" => group(steam::fetch, &["total_games", "total_hours"]),
+        "twitter" => group(twitter::fetch, &["followers"]),
+        "discord" => discord::fetch("status").map(|status| {
+            let index = match status.as_str() {
+                "Online" => 1,
+                "Idle" => 2,
+                "DoNotDisturb" => 3,
+                "Offline" => 4,
+                _ => 0,
+            };
+            format!("{} {status}", icon(index))
+        }),
+        _ => return Err(FetchError::platform_not_found(platform)),
+    };
+    Ok(output.unwrap_or_default())
 }

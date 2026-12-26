@@ -1,5 +1,6 @@
 #!/bin/bash
 
+VERSION=0.1.3
 TTL=$(( 60 * 60 * 24 ))  # Cache TTL: 1 day
 
 CONFIG_DIR="$HOME/.config/fastfetch"
@@ -36,11 +37,11 @@ get_cached() {
 }
 
 get_config_value() {
-    grep "^$1=" "$CONFIG" | cut -d '=' -f2
+    awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); sub(/[[:space:]]*#.*/, ""); sub(/[[:space:]]+$/, ""); print; exit}' "$CONFIG"
 }
 
 handle_error() {
-    echo "error"
+    echo "$platform: ${1:-request failed or data unavailable}" >&2
     exit 1
 }
 
@@ -60,6 +61,7 @@ Platforms and Subparams:
     maxrating     → Highest rating
 
   leetcode
+    rank          → Global ranking
     rating        → Current contest rating
 
   github
@@ -124,187 +126,144 @@ fi
 platform="$1"
 subparam="$2"
 
-case "$platform" in
-    codeforces)
-        user=$(get_config_value "Codeforces")
-        [[ -z "$user" ]] && echo "Missing Codeforces username. Run with --setup" && exit 1
-        key="cf_${subparam}"
-        if cached=$(get_cached "$key" "$user"); then echo "$cached"; exit 0; fi
-        resp=$(curl -sf "https://codeforces.com/api/user.info?handles=$user") || handle_error
-        [[ $(echo "$resp" | jq -r .status) != "OK" ]] && handle_error
-        rating=$(jq -r '.result[0].rating // empty' <<< "$resp")
-        maxrating=$(jq -r '.result[0].maxRating // empty' <<< "$resp")
-        [[ -n "$rating" ]] && save_cache "cf_rating" "$rating" "$user"
-        [[ -n "$maxrating" ]] && save_cache "cf_maxrating" "$maxrating" "$user"
-
-        case "$subparam" in
-            rating) echo "$rating" ;;
-            maxrating) echo "$maxrating" ;;
-            *) print_help ;;
-        esac
-        ;;
-
-    codechef)
-        user=$(get_config_value "CodeChef")
-        [[ -z "$user" ]] && echo "Missing CodeChef username. Run with --setup" && exit 1
-        key="cc_${subparam}"
-        if cached=$(get_cached "$key" "$user"); then echo "$cached"; exit 0; fi
-        resp=$(curl -sf "https://www.codechef.com/users/$user") || handle_error
-        rating=$(grep -oP '<div class="rating-number">(\d+)' <<< "$resp" | grep -oP '\d+')
-        maxrating=$(grep -oP 'Highest Rating [^0-9]*\K\d+' <<< "$resp")
-
-        [[ -n "$rating" ]] && save_cache "cc_rating" "$rating" "$user"
-        [[ -n "$maxrating" ]] && save_cache "cc_maxrating" "$maxrating" "$user"
-
-        case "$subparam" in
-            rating) echo "$rating" ;;
-            maxrating) echo "$maxrating" ;;
-            *) print_help ;;
-        esac
-        ;;
-
-    leetcode)
-        user=$(get_config_value "LeetCode")
-        [[ -z "$user" ]] && echo "Missing LeetCode username. Run with --setup" && exit 1
-        key="lc_${subparam}"
-        if cached=$(get_cached "$key" "$user"); then echo "$cached"; exit 0; fi
-        case "$subparam" in
-            rating)
-                val=$(curl -sf "https://leetcode-stats-api.herokuapp.com/$user" | jq -r '.rating // 0') || handle_error
-                ;;
-            *) print_help ;;
-        esac
-        [[ -n "$val" ]] && save_cache "$key" "$val" "$user" && echo "$val" || handle_error
-        ;;
-
-    github)
-        user=$(get_config_value "GitHub")
-        [[ -z "$user" ]] && echo "Missing GitHub username. Run with --setup" && exit 1
-        key="gh_${subparam}"
-        if cached=$(get_cached "$key" "$user"); then echo "$cached"; exit 0; fi
-
-        case "$subparam" in
-            repos|followers|following)
-                resp=$(curl -sf "https://api.github.com/users/$user") || handle_error
-                repos=$(jq -r '.public_repos // 0' <<< "$resp")
-                followers=$(jq -r '.followers // 0' <<< "$resp")
-                following=$(jq -r '.following // 0' <<< "$resp")
-
-                save_cache "gh_repos" "$repos" "$user"
-                save_cache "gh_followers" "$followers" "$user"
-                save_cache "gh_following" "$following" "$user"
-
-                case "$subparam" in
-                    repos) echo "$repos" ;;
-                    followers) echo "$followers" ;;
-                    following) echo "$following" ;;
-                esac
-                ;;
-
-            stars|forks)
-                resp=$(curl -sf "https://api.github-star-counter.workers.dev/user/$user") || handle_error
-                stars=$(jq -r '.stars // 0' <<< "$resp")
-                forks=$(jq -r '.forks // 0' <<< "$resp")
-
-                save_cache "gh_stars" "$stars" "$user"
-                save_cache "gh_forks" "$forks" "$user"
-
-                case "$subparam" in
-                    stars) echo "$stars" ;;
-                    forks) echo "$forks" ;;
-                esac
-                ;;
-
-            prs)
-                val=$(curl -sf "https://api.github.com/search/issues?q=author:$user+type:pr" | jq -r '.total_count // 0') || handle_error
-                save_cache "gh_prs" "$val" "$user"
-                echo "$val"
-                ;;
-
-            *) print_help ;;
-        esac
-        ;;
-
-    anilist)
-        user=$(get_config_value "AniList")
-        [[ -z "$user" ]] && echo "Missing AniList username. Run with --setup" && exit 1
-        key="al_${subparam}"
-        if cached=$(get_cached "$key" "$user"); then echo "$cached"; exit 0; fi
-
-        read -r -d '' query <<EOF
-{
-  "query": "query (\$name: String) { User(name: \$name) { statistics { anime { count episodesWatched } manga { count chaptersRead } } } }",
-  "variables": { "name": "$user" }
+# Values are read as data. Never source a user-provided .env as a script.
+get_setting() {
+    local value="${!1}"
+    if [[ -z "$value" && -f "$CONFIG_DIR/.env" ]]; then
+        value=$(awk -v key="$1" 'index($0, key "=") == 1 {sub(/^[^=]*=/, ""); sub(/[[:space:]]+$/, ""); print; exit}' "$CONFIG_DIR/.env")
+    fi
+    printf '%s' "$value"
 }
-EOF
 
-        resp=$(curl -sf -X POST -H "Content-Type: application/json" -d "$query" https://graphql.anilist.co) || handle_error
+request() {
+    curl -fsS --connect-timeout 5 --max-time 30 -A "tsukiyomi-fetch/$VERSION" "$@"
+}
 
-        anime_count=$(jq -r '.data.User.statistics.anime.count // 0' <<< "$resp")
-        episodes=$(jq -r '.data.User.statistics.anime.episodesWatched // 0' <<< "$resp")
-        manga_count=$(jq -r '.data.User.statistics.manga.count // 0' <<< "$resp")
-        chapters=$(jq -r '.data.User.statistics.manga.chaptersRead // 0' <<< "$resp")
-
-        save_cache "al_anime_count" "$anime_count" "$user"
-        save_cache "al_episodes" "$episodes" "$user"
-        save_cache "al_manga_count" "$manga_count" "$user"
-        save_cache "al_chapters" "$chapters" "$user"
-
-        case "$subparam" in
-            anime_count) echo "$anime_count" ;;
-            episodes) echo "$episodes" ;;
-            manga_count) echo "$manga_count" ;;
-            chapters) echo "$chapters" ;;
-            *) print_help ;;
-        esac
-        ;;
-    
-    simkl)
-        user=$(get_config_value "Simkl")
-        [[ -z "$user" ]] && echo "Missing Simkl user ID. Run with --setup" && exit 1
-
-        # Check if *any* simkl stat is already cached (we assume all are cached together)
-        probe_key="sk_anime_hours"
-        if cached=$(get_cached "$probe_key" "$user"); then
-            case "$subparam" in
-                anime|tv|movies)
-                    [[ "$3" == "hours" ]] && get_cached "sk_${subparam}_hours" "$user" && exit 0
-                    [[ "$3" == "completed" ]] && get_cached "sk_${subparam}_completed" "$user" && exit 0
-                    ;;
-                totalhours)
-                    get_cached "sk_totalhours" "$user" && exit 0
-                    ;;
-                *) print_help ;;
-            esac
-        fi
-
-        # Fetch all stats at once
-        resp=$(curl -sf "https://api.simkl.com/users/${user}/stats") || handle_error
-
-        # Extract and cache all stats
-        for type in anime tv movies; do
-            mins=$(jq -r ".${type}.total_mins // 0" <<< "$resp")
-            hours=$((mins / 60))
-            completed=$(jq -r ".${type}.completed.count // 0" <<< "$resp")
-            save_cache "sk_${type}_hours" "$hours" "$user"
-            save_cache "sk_${type}_completed" "$completed" "$user"
-        done
-        total_mins=$(jq -r '.total_mins' <<< "$resp")
-        total_hours=$((total_mins / 60))
-        save_cache "sk_totalhours" "$total_hours" "$user"
-
-        # Output requested stat
-        case "$subparam" in
-            anime|tv|movies)
-                [[ "$3" == "hours" ]] && echo "${!subparam}_hours" && get_cached "sk_${subparam}_hours" "$user" && exit 0
-                [[ "$3" == "completed" ]] && get_cached "sk_${subparam}_completed" "$user" && exit 0
-                ;;
-            totalhours)
-                echo "$total_hours"
-                ;;
-            *) print_help ;;
-        esac
-        ;;
-    
+case "$platform" in
+    codeforces) name=Codeforces; prefix=cf ;;
+    codechef) name=CodeChef; prefix=cc ;;
+    leetcode) name=LeetCode; prefix=lc ;;
+    github) name=GitHub; prefix=gh ;;
+    anilist) name=AniList; prefix=al ;;
+    simkl) name=Simkl; prefix=sk ;;
     *) print_help ;;
 esac
+user=$(get_config_value "$name")
+[[ -n "$user" ]] || handle_error "Missing $name username or ID. Run with --setup"
+
+case "$platform:$subparam" in
+    codeforces:rating|codeforces:maxrating|codechef:rating|codechef:maxrating|\
+    leetcode:rank|leetcode:rating|github:repos|github:followers|github:following|\
+    github:stars|github:forks|github:prs|anilist:anime_count|anilist:episodes|\
+    anilist:manga_count|anilist:chapters) ;;
+    simkl:totalhours) [[ -z "$3" ]] || handle_error "Unknown metric" ;;
+    simkl:anime|simkl:tv|simkl:movies)
+        case "${3:-completed}" in
+            hours|completed) subparam="${subparam}_${3:-completed}" ;;
+            *) handle_error "Unknown metric" ;;
+        esac ;;
+    *) handle_error "Unknown metric" ;;
+esac
+
+key="${prefix}_${subparam}"
+if cached=$(get_cached "$key" "$user"); then
+    echo "$cached"
+    exit 0
+fi
+encoded=$(jq -nr --arg name "$user" '$name | @uri') || handle_error
+
+case "$platform" in
+    codeforces)
+        resp=$(request "https://codeforces.com/api/user.info?handles=$encoded") || handle_error
+        stats=$(jq -ec 'select(.status == "OK") | .result[0] | objects |
+            {rating: (.rating // "Unrated"), maxrating: (.maxRating // "Unrated")}' <<< "$resp") || handle_error
+        ;;
+    codechef)
+        resp=$(request -L "https://www.codechef.com/users/$encoded") || handle_error
+        html=${resp//$'\n'/ }
+        rating_re='<div[^>]*class="rating-number"[^>]*>[[:space:]]*([0-9,]+)'
+        max_re='Highest[[:space:]]+Rating([[:space:]():]|<[^>]*>)*([0-9,]+)'
+        rating= maxrating=
+        if [[ $html =~ $rating_re ]]; then rating=${BASH_REMATCH[1]//,/}; fi
+        if [[ $html =~ $max_re ]]; then maxrating=${BASH_REMATCH[2]//,/}; fi
+        if [[ -z "$rating$maxrating" && $html == *"var all_rating = [];"* ]]; then
+            rating=Unrated
+            maxrating=Unrated
+        fi
+        stats=$(jq -nc --arg rating "$rating" --arg maxrating "$maxrating" '{rating:$rating,maxrating:$maxrating}') || handle_error
+        ;;
+    leetcode|anilist)
+        headers=(-H "Content-Type: application/json")
+        if [[ $platform == leetcode ]]; then
+            url=https://leetcode.com/graphql/
+            query='query ($name: String!) { matchedUser(username: $name) { profile { ranking } } userContestRanking(username: $name) { rating } }'
+            filter='.data | select(.matchedUser != null) | {rank:.matchedUser.profile.ranking, rating:(.userContestRanking.rating | if . == null then null else round end)}'
+        else
+            url=https://graphql.anilist.co
+            query='query ($name: String) { User(name: $name) { statistics { anime { count episodesWatched } manga { count chaptersRead } } } }'
+            filter='.data.User.statistics | objects | {anime_count:.anime.count, episodes:.anime.episodesWatched, manga_count:.manga.count, chapters:.manga.chaptersRead}'
+            token=$(get_setting ANILIST)
+            [[ -z "$token" ]] || headers+=(-H "Authorization: Bearer $token")
+        fi
+        body=$(jq -nc --arg name "$user" --arg query "$query" '{query:$query,variables:{name:$name}}') || handle_error
+        resp=$(request "${headers[@]}" --data "$body" "$url") || handle_error
+        stats=$(jq -ec "$filter" <<< "$resp") || handle_error
+        ;;
+    github)
+        case "$subparam" in
+            repos|followers|following)
+                url="https://api.github.com/users/$encoded"
+                filter='{repos:.public_repos, followers:.followers, following:.following}' ;;
+            stars|forks)
+                stars=0 forks=0 page=1
+                while true; do
+                    url="https://api.github.com/users/$encoded/repos?type=owner&per_page=100&page=$page"
+                    resp=$(request "$url") || handle_error
+                    totals=$(jq -er 'arrays | select(all(.[]; (.stargazers_count | type == "number") and (.forks_count | type == "number"))) |
+                        [length, (map(.stargazers_count) | add // 0), (map(.forks_count) | add // 0)] | @tsv' <<< "$resp") || handle_error
+                    read -r count page_stars page_forks <<< "$totals"
+                    stars=$((stars + page_stars))
+                    forks=$((forks + page_forks))
+                    [[ $count -eq 100 ]] || break
+                    page=$((page + 1))
+                done
+                stats=$(jq -nc --argjson stars "$stars" --argjson forks "$forks" '{stars:$stars,forks:$forks}') || handle_error
+                ;;
+            prs)
+                url="https://api.github.com/search/issues?q=author:$encoded+type:pr&per_page=1"
+                filter='{prs:.total_count}' ;;
+        esac
+        if [[ $subparam != stars && $subparam != forks ]]; then
+            resp=$(request "$url") || handle_error
+            stats=$(jq -ec "$filter" <<< "$resp") || handle_error
+        fi
+        ;;
+    simkl)
+        [[ $user =~ ^[1-9][0-9]*$ ]] || handle_error "Expected a numeric Simkl ID"
+        client=$(get_setting SIMKL_CLIENT_ID)
+        [[ -n "$client" ]] || handle_error "Set SIMKL_CLIENT_ID in ~/.config/fastfetch/.env"
+        token=$(get_setting SIMKL_TOKEN)
+        headers=()
+        [[ -z "$token" ]] || headers+=(-H "Authorization: Bearer $token")
+        resp=$(request "${headers[@]}" -G --data-urlencode "client_id=$client" \
+            --data "app-name=tsukiyomi-fetch" --data "app-version=$VERSION" \
+            "https://api.simkl.com/users/$user/stats") || handle_error
+        stats=$(jq -ec 'select(.total_mins | type == "number") | . as $data |
+            reduce ("anime","movies","tv") as $media
+            ({totalhours:(.total_mins / 60 | floor)};
+                .[$media+"_hours"] = (($data[$media].total_mins // 0) / 60 | floor) |
+                .[$media+"_completed"] = ($data[$media].completed.count // 0))' <<< "$resp") || handle_error
+        ;;
+esac
+
+# Ignore unavailable fields, including a missing contest rating on a valid profile.
+values=$(jq -er 'to_entries[] | select(.value != null and (.value | tostring | test("^([0-9]+|Unrated)$"))) |
+    [.key,.value] | @tsv' <<< "$stats") || handle_error
+result=
+while IFS=$'\t' read -r metric value; do
+    value=${value%$'\r'}
+    save_cache "${prefix}_$metric" "$value" "$user"
+    if [[ $metric == "$subparam" ]]; then result=$value; fi
+done <<< "$values"
+[[ -n "$result" ]] || handle_error "No $subparam available"
+echo "$result"

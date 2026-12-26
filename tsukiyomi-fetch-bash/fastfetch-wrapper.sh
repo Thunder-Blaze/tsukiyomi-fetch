@@ -6,36 +6,42 @@ if [[ -z "$1" ]]; then
 fi
 
 PLATFORM="$1"
+script="$(dirname "$0")/fastfetch-scripts.sh"
+set -e
 
 case "$PLATFORM" in
     "codeforces")
-        a=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh codeforces rating)
-        b=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh codeforces maxrating)
-        echo "$a \u001b[0;36m\u001b[0m $b"
+        a=$("$script" codeforces rating)
+        b=$("$script" codeforces maxrating)
+        printf '%s \033[0;36m\033[0m %s\n' "$a" "$b"
         ;;
     "codechef")
-        a=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh codechef rating)
-        b=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh codechef maxrating)
-        echo "$a \u001b[0;36m\u001b[0m $b"
+        a=$("$script" codechef rating)
+        b=$("$script" codechef maxrating)
+        printf '%s \033[0;36m\033[0m %s\n' "$a" "$b"
+        ;;
+    "leetcode")
+        rank=$("$script" leetcode rank)
+        printf '\033[0;36m󰆥\033[0m %s\n' "$rank"
         ;;
     "github")
-        repos=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh github repos)
-        prs=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh github prs)
-        stars=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh github stars)
-        followers=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh github followers)
-        echo "\u001b[0;36m\u001b[0m $repos \u001b[0;36m\u001b[0m $prs \u001b[0;36m\u001b[0m $stars \u001b[0;36m\u001b[0m $followers"
+        repos=$("$script" github repos)
+        prs=$("$script" github prs)
+        stars=$("$script" github stars)
+        followers=$("$script" github followers)
+        printf '\033[0;36m\033[0m %s \033[0;36m\033[0m %s \033[0;36m\033[0m %s \033[0;36m\033[0m %s\n' "$repos" "$prs" "$stars" "$followers"
         ;;
     "anilist")
-        anime=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh anilist anime_count)
-        manga=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh anilist manga_count)
-        episodes=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh anilist episodes)
-        chapters=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh anilist chapters)
-        echo "\u001b[0;36m\u001b[0m $anime \u001b[0;36m\u001b[0m $episodes \u001b[0;36m󰂺\u001b[0m $manga \u001b[0;36m\u001b[0m $chapters"
+        anime=$("$script" anilist anime_count)
+        manga=$("$script" anilist manga_count)
+        episodes=$("$script" anilist episodes)
+        chapters=$("$script" anilist chapters)
+        printf '\033[0;36m\033[0m %s \033[0;36m\033[0m %s \033[0;36m󰂺\033[0m %s \033[0;36m\033[0m %s\n' "$anime" "$episodes" "$manga" "$chapters"
         ;;
     "simkl")
-        simkl_movies_hours=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh simkl movies hours)
-        simkl_movies=$(/home/$USER/.config/fastfetch/fastfetch-scripts.sh simkl movies completed)
-        echo "\u001b[0;36m\u001b[0m $simkl_movies \u001b[0;36m\u001b[0m ${simkl_movies_hours}h"
+        simkl_movies_hours=$("$script" simkl movies hours)
+        simkl_movies=$("$script" simkl movies completed)
+        printf '\033[0;36m\033[0m %s \033[0;36m\033[0m %sh\n' "$simkl_movies" "${simkl_movies_hours}"
         ;;
     *)
         echo "Unknown platform: $PLATFORM"

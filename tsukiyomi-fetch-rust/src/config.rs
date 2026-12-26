@@ -69,6 +69,7 @@ impl Config {
                 .map_err(|e| FetchError::config(format!("Failed to read config file: {}", e)))?;
 
             for line in content.lines() {
+                let line = line.split('#').next().unwrap_or_default();
                 if let Some((key, value)) = line.split_once('=') {
                     values.insert(key.trim().to_string(), value.trim().to_string());
                 }
@@ -131,18 +132,28 @@ impl Config {
     }
 }
 
-/// Path to the config file
+/// Allow an isolated configuration and cache for portable installs and tests.
+pub fn home_dir() -> Result<PathBuf> {
+    std::env::var_os("TSUKIYOMI_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| FetchError::config("Could not determine home directory"))
+}
+
 fn config_path() -> Result<PathBuf> {
-    let home =
-        dirs::home_dir().ok_or_else(|| FetchError::config("Could not determine home directory"))?;
-    Ok(home
+    Ok(home_dir()?
         .join(constants::CONFIG_DIR)
         .join(constants::CONFIG_FILE))
 }
 
 /// Get a config value by key (e.g. "GitHub" => "username")
 pub fn get_config_value(key: &str) -> Option<String> {
-    Config::load().ok()?.get(key).cloned()
+    Config::load()
+        .ok()?
+        .get(key)
+        .filter(|s| !s.is_empty())
+        .cloned()
 }
 
 /// Setup interactive config creation or update
@@ -170,7 +181,7 @@ pub fn setup() -> Result<()> {
     println!("Press Enter to skip any value or keep existing value.\n");
 
     for (platform, description) in &platforms {
-        let current = config.get(*platform);
+        let current = config.get(platform);
 
         if let Some(current_value) = current {
             print!("{} [current: {}]: ", description, current_value);
@@ -202,15 +213,20 @@ pub fn setup() -> Result<()> {
     Ok(())
 }
 
-pub fn get_token(platform: &str, required: bool, key: bool) -> Result<Option<String>> {
-    if let Some(token) = std::env::var(format!("{}", platform.to_uppercase())).ok() {
-        return Ok(Some(token));
-    } else if !required {
-        return Ok(None);
+/// Fastfetch can be launched from any directory. Exported values take precedence.
+pub fn load_env() {
+    if let Ok(path) = config_path() {
+        let _ = dotenv::from_path(path.with_file_name(".env"));
     }
-    if key {
-        Err(FetchError::api_key(platform, "Required api key is missing"))
-    } else {
-        Err(FetchError::token(platform, "Required token is missing"))
-    }
+    let _ = dotenv::dotenv();
+}
+
+pub fn token(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+pub fn required_token(name: &str) -> Result<String> {
+    token(name).ok_or_else(|| FetchError::config(format!("Set {name} in ~/.config/fastfetch/.env")))
 }

@@ -1,55 +1,71 @@
-//! # LeetCode Statistics Fetcher
-//!
-//! This module handles fetching user statistics from LeetCode using an external API service.
-//! LeetCode is a platform for practicing coding interview questions and algorithmic problems.
-//!
-//! ## Supported Parameters
-//!
-//! - `ranking`: User's global ranking on LeetCode
-//!
-//! ## Implementation
-//!
-//! Uses the leetcode-stats-api.herokuapp.com service to retrieve user statistics
-//! since LeetCode's official API requires authentication and has usage restrictions.
-
+//! Global profile ranking and contest rating are different LeetCode metrics.
 use crate::{
-    cache, config,
     error::{FetchError, Result},
     http,
 };
 use serde::Deserialize;
 
+const QUERY: &str = "query ($name: String!) { matchedUser(username: $name) { profile { ranking } } userContestRanking(username: $name) { rating } }";
+
 #[derive(Deserialize)]
-struct LCUser {
-    ranking: Option<u64>,
+struct Response {
+    data: Data,
 }
 
-pub fn fetch(subparam: &str) -> Result<String> {
-    let user = config::get_config_value("LeetCode")
-        .ok_or_else(|| FetchError::config("Missing LeetCode username. Run with --setup"))?;
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Data {
+    matched_user: Option<Profile>,
+    user_contest_ranking: Option<Contest>,
+}
 
-    let key = format!("lc_{}", subparam);
-    if let Ok(Some(cached)) = cache::get_cached(&key, &user) {
-        return Ok(cached);
+#[derive(Deserialize)]
+struct Profile {
+    profile: Ranking,
+}
+#[derive(Deserialize)]
+struct Ranking {
+    ranking: Option<u64>,
+}
+#[derive(Deserialize)]
+struct Contest {
+    rating: f64,
+}
+
+fn stats(body: &str) -> Result<super::Stats> {
+    let data = serde_json::from_str::<Response>(body)?.data;
+    let profile = data
+        .matched_user
+        .ok_or_else(|| FetchError::api("LeetCode", "User not found"))?;
+    let mut stats = Vec::new();
+    if let Some(rank) = profile.profile.ranking {
+        stats.push(("rank", rank.to_string()));
     }
+    if let Some(contest) = data.user_contest_ranking {
+        stats.push(("rating", contest.rating.round().to_string()));
+    }
+    Ok(stats)
+}
 
-    match subparam {
-        "rank" => {
-            let url = http::endpoints::LEETCODE_USER.url(&[&user]);
-            let response_text = http::get_with_retry(&url, None)?;
-            let resp: LCUser = serde_json::from_str(&response_text)?;
+pub fn fetch(metric: &str) -> Result<String> {
+    super::cached("LeetCode", "lc", metric, &["rank", "rating"], |user| {
+        stats(&http::graphql(
+            "https://leetcode.com/graphql/",
+            QUERY,
+            user,
+            None,
+        )?)
+    })
+}
 
-            if let Some(ranking) = resp.ranking {
-                let rank_str = ranking.to_string();
-                cache::save_cache(&key, &rank_str, &user)?;
-                Ok(rank_str)
-            } else {
-                Err(FetchError::api(
-                    "LeetCode",
-                    "Could not fetch LeetCode Rank".to_string(),
-                ))
-            }
-        }
-        _ => Err(FetchError::invalid_param("LeetCode", subparam)),
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn missing_contest_does_not_hide_global_ranking() {
+        let response =
+            r#"{"data":{"matchedUser":{"profile":{"ranking":42}},"userContestRanking":null}}"#;
+        assert_eq!(stats(response).unwrap(), [("rank", "42".into())]);
+        assert!(stats(r#"{"data":{"matchedUser":null}}"#).is_err());
     }
 }

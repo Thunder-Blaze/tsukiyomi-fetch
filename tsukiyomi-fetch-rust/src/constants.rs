@@ -14,7 +14,7 @@
 //! - **Platform icons**: Unicode icons for each supported platform in wrapper mode
 
 /// User agent string sent with HTTP requests to identify the application
-pub const APP_USER_AGENT: &str = concat!("tsukiyomi-fetch/", "0.1.0");
+pub const APP_USER_AGENT: &str = concat!("tsukiyomi-fetch/", env!("CARGO_PKG_VERSION"));
 
 /// Cache time-to-live in seconds (24 hours)
 /// Controls how long cached data remains valid before requiring refresh

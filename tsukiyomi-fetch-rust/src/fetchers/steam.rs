@@ -1,92 +1,64 @@
-//! # Steam Statistics Fetcher
-//!
-//! This module handles fetching user game library and playtime statistics from Steam.
-//! It uses the official Steam Web API to retrieve information about owned games
-//! and total playtime across the user's library.
-//!
-//! ## Supported Parameters
-//!
-//! - `games`: Total number of games owned
-//! - `playtime`: Total playtime across all games (in hours)
-//!
-//! ## Configuration
-//!
-//! Requires both a Steam API key and Steam ID to be configured.
-//! The Steam API key can be obtained from `https://steamcommunity.com/dev/apikey`
-//!
-//! ## API Endpoint
-//!
-//! Uses Steam's IPlayerService API: `/IPlayerService/GetOwnedGames/v0001/`
-
+//! Steam GetOwnedGames can omit the games array for an empty library.
 use crate::{
-    cache, config,
+    config,
     error::{FetchError, Result},
     http,
 };
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
+struct Response {
+    response: Library,
+}
+#[derive(Deserialize)]
+struct Library {
+    game_count: u64,
+    games: Option<Vec<Game>>,
+}
+#[derive(Deserialize)]
 struct Game {
     playtime_forever: u64,
 }
 
-#[derive(Debug, Deserialize)]
-struct SteamResponse {
-    response: GamesList,
+fn stats(body: &str) -> Result<super::Stats> {
+    let library = serde_json::from_str::<Response>(body)?.response;
+    let games = library.games.unwrap_or_default();
+    if games.len() as u64 != library.game_count {
+        return Err(FetchError::api("Steam", "Incomplete game library"));
+    }
+    let minutes = games.iter().map(|g| g.playtime_forever).sum::<u64>();
+    Ok(vec![
+        ("total_games", library.game_count.to_string()),
+        ("total_hours", format!("{:.2}", minutes as f64 / 60.0)),
+    ])
 }
 
-#[derive(Debug, Deserialize)]
-struct GamesList {
-    games: Vec<Game>,
+pub fn fetch(metric: &str) -> Result<String> {
+    super::cached(
+        "Steam",
+        "steam",
+        metric,
+        &["total_games", "total_hours"],
+        |user| {
+            let key = http::encode(&config::required_token("STEAM")?);
+            let id = http::encode(user);
+            let url = format!(
+                "https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key={key}&steamid={id}&format=json"
+            );
+            stats(&http::get(&url, None)?)
+        },
+    )
 }
 
-const SUPPORTED_PARAMS: &[&str] = &["total_games", "total_hours"];
-
-pub fn fetch(subparam: &str) -> Result<String> {
-    if !SUPPORTED_PARAMS.contains(&subparam) {
-        return Err(FetchError::invalid_param("Steam", subparam));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn empty_and_private_libraries_differ() {
+        assert_eq!(
+            stats(r#"{"response":{"game_count":0}}"#).unwrap()[1].1,
+            "0.00"
+        );
+        assert!(stats(r#"{"response":{}}"#).is_err());
     }
-
-    let steam_id = config::get_config_value("Steam")
-        .ok_or_else(|| FetchError::config("Missing Steam ID. Run with --setup"))?;
-
-    let api_key = match config::get_token("Steam", true, true) {
-        Ok(api_key) => api_key.unwrap(),
-        Err(e) => Err(e)?,
-    };
-
-    let cache_key = format!("steam_{}", subparam);
-
-    if let Ok(Some(cached)) = cache::get_cached(&cache_key, &steam_id) {
-        return Ok(cached);
-    }
-
-    let url = http::endpoints::STEAM_STATS.url(&[&api_key, &steam_id]);
-    let response_text = http::get_with_retry(&url, None)?;
-    let response: SteamResponse = serde_json::from_str(&response_text)?;
-
-    let games = response.response.games;
-
-    let total_games = games.len();
-    let total_hours: f64 =
-        games.iter().map(|g| g.playtime_forever as u64).sum::<u64>() as f64 / 60.0;
-
-    // Cache both values
-    let entries = vec![
-        ("steam_total_games".to_string(), total_games.to_string()),
-        (
-            "steam_total_hours".to_string(),
-            format!("{:.2}", total_hours),
-        ),
-    ];
-
-    cache::save_multiple_cache(&entries, &steam_id)?;
-
-    let value = match subparam {
-        "total_games" => total_games.to_string(),
-        "total_hours" => format!("{:.2}", total_hours),
-        _ => unreachable!(), // Already validated above
-    };
-
-    Ok(value)
 }

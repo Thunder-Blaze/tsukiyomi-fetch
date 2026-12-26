@@ -1,8 +1,8 @@
 [package]
 name = "tsukiyomi-fetch"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
-description = "A performance-optimized Rust-powered stats fetcher with async API calls, 24h intelligent caching, and customizable Fastfetch wrappers for platforms like GitHub, Discord, Codeforces, LeetCode, and more."
+description = "A performance-optimized Rust-powered stats fetcher with HTTP retries, 24h intelligent caching, and customizable Fastfetch wrappers for platforms like GitHub, Discord, Codeforces, LeetCode, and more."
 license = "MIT"
 repository = "https://github.com/Thunder-Blaze/Tsukiyomi-Fetch"
 keywords = ["cli", "api", "scraping"]
@@ -19,3 +19,4 @@ dirs = "5.0"
 regex = "1.11.1"
 thiserror = "1.0"
 once_cell = "1.19"
+percent-encoding = "2"

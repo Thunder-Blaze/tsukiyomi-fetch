@@ -20,7 +20,7 @@ Custom configuration and statistics script for [Fastfetch](https://github.com/fa
 
 Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashboard that displays:
 
-- **Visual Appeal**: 50+ high-quality anime images with clean, minimal layouts
+- **Visual Appeal**: an optional pack of 50+ anime images with clean, minimal layouts
 - **Live Statistics**: Real-time stats from your favorite coding and social platforms
 - **Performance**: Rust-powered backend with intelligent caching (1-day TTL)
 - **Customization**: Easy configuration and modular design
@@ -28,12 +28,12 @@ Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashbo
 
 ## Features
 
-- **Beautiful Interface**: Minimal and clean Fastfetch configuration with 50+ high-quality anime images
+- **Beautiful Interface**: Minimal and clean Fastfetch configuration with an optional pack of 50+ anime images
 - **Multi-Platform Stats**: Dynamic statistics from 8+ platforms
 - **Performance Optimized**: 
   - Rust-powered backend for blazing fast execution
   - Intelligent caching system (24-hour TTL)
-  - Asynchronous API calls for minimal latency
+  - HTTP client with timeouts and retries for transient errors
 - **Easy Setup**: 
   - One-command installation script
   - Automated configuration management
@@ -54,7 +54,7 @@ Tsukiyomi-Fetch/
 │   ├── Preview2.webp             # Green theme preview
 │   └── Preview3.webp             # Main preview image
 ├── fastfetch/                  # Core Fastfetch configuration
-│   ├── pngs/                     # 50+ high-quality anime images
+│   ├── pngs/                     # One bundled image, with optional extras from the installer
 │   ├── config.jsonc              # Primary Fastfetch configuration
 │   ├── config2.jsonc             # Alternative configuration
 │   └── tsukiyomi-fetch           # Compiled Rust binary
@@ -62,19 +62,21 @@ Tsukiyomi-Fetch/
 │   ├── Cargo.toml                # Rust dependencies and metadata
 │   ├── Cargo.lock                # Locked dependency versions
 │   └── src/                      # Source code
-│       └── fetchers/               # Platform-specific API fetchers
-│           ├── anilist.rs            # AniList API integration
-│           ├── codechef.rs           # CodeChef statistics
-│           ├── codeforces.rs         # Codeforces rating system
-│           ├── discord.rs            # Discord online status
-│           ├── instagram.rs          # Instagram follower data
-│           ├── github.rs             # GitHub profile stats
-│           ├── leetcode.rs           # LeetCode ranking
-│           ├── myanimelist.rs        # MyAnimeList integration
-│           ├── reddit.rs             # Reddit Karma
-│           ├── simkl.rs              # Simkl watch time statistics
-│           └── twitter.rs            # Twitter followers
-│       ├──  config.rs              # Configuration file handler
+│       ├── fetchers/               # Platform-specific API fetchers
+│       │   ├── mod.rs                # Shared metric validation and caching
+│       │   ├── anilist.rs            # AniList API integration
+│       │   ├── codechef.rs           # CodeChef statistics
+│       │   ├── codeforces.rs         # Codeforces rating system
+│       │   ├── discord.rs            # Discord online status
+│       │   ├── instagram.rs          # Instagram follower data
+│       │   ├── github.rs             # GitHub profile stats
+│       │   ├── leetcode.rs           # LeetCode ranking and contest rating
+│       │   ├── myanimelist.rs        # MyAnimeList integration
+│       │   ├── reddit.rs             # Reddit Karma
+│       │   ├── simkl.rs              # Simkl watch time statistics
+│       │   ├── steam.rs              # Game library and playtime
+│       │   └── twitter.rs            # Twitter followers
+│       ├── config.rs              # Configuration file handler
 │       ├── cache.rs                # Intelligent caching system
 │       ├── http.rs                 # HTTP client and utilities
 │       ├── error.rs                # Error handling and types
@@ -107,6 +109,8 @@ Note - `Curl` and `jq` are required for older bash scripts, but the Rust impleme
 
 ### Installation
 
+The installer copies the bundled Linux executable, which predates the v0.1.3 scraper fixes. To use v0.1.3, complete either installation option below, then build from source as shown under **Use the current Rust version**.
+
 **Option 1: Automated Installation (Recommended)**
 
 ```bash
@@ -133,6 +137,16 @@ chmod +x ~/.config/fastfetch/tsukiyomi-fetch
 ~/.config/fastfetch/tsukiyomi-fetch --setup
 ```
 
+### Use the current Rust version
+
+From the repository root on Linux, with a recent stable Rust toolchain installed, run
+
+```bash
+cargo build --release --locked --manifest-path tsukiyomi-fetch-rust/Cargo.toml
+install -m 755 tsukiyomi-fetch-rust/target/release/tsukiyomi-fetch ~/.config/fastfetch/tsukiyomi-fetch
+~/.config/fastfetch/tsukiyomi-fetch --version
+```
+
 ### First Run
 
 After installation, simply run:
@@ -147,10 +161,12 @@ fastfetch
 
 ### Configuration File
 
+Run `tsukiyomi-fetch --version` to check which binary is installed. For an isolated Rust configuration and cache, export `TSUKIYOMI_HOME` with an absolute directory path. The CLI will use that directory in place of your home directory for the paths below.
+
 The configuration is stored at `~/.config/fastfetch/tsukiyomi-fetch.conf` and is generated on running `--setup`:
 
 ```ini
-GitHub=your.username
+GitHub=your-username
 Instagram=your.username
 Codeforces=your_handle
 CodeChef=your_handle
@@ -164,12 +180,21 @@ Twitter=your_username
 Discord=your_discord_id  # Your Discord ID (see more below)
 ```
 
-Some platforms may require additional tokens or IDs, which can be set in the `.env` file which should be created at `~/.config/fastfetch/.env`.
-```
+Set only the credentials you need in `~/.config/fastfetch/.env` or export them in your shell. Exported values take precedence. The Bash scripts read unquoted `NAME=value` lines for AniList and Simkl.
+
+```dotenv
 ANILIST=your_anilist_token
-TWITTER=your_twitter_bearer_token
+SIMKL_CLIENT_ID=your_simkl_client_id
+SIMKL_TOKEN=your_simkl_access_token
+REDDIT_TOKEN=your_reddit_oauth_access_token
+TWITTER=your_x_bearer_token
 STEAM=your_steam_api_key
 ```
+
+- Simkl requires a [client ID](https://simkl.com/settings/developer/new/) even for public profiles. Add `SIMKL_TOKEN` for a private profile you have permission to read. See [Simkl statistics](https://api.simkl.org/api-reference/simkl/get-user-stats).
+- Reddit uses its public endpoint unless you set `REDDIT_TOKEN`. If anonymous requests return 401 or 403, provide a valid OAuth access token. Replace it when it expires.
+- [X user lookup](https://docs.x.com/x-api/users/get-user-by-username) requires a bearer token. Steam requires a [Web API key](https://steamcommunity.com/dev/apikey) and a visible games library.
+- Public AniList statistics work without a token. Leave unused variables unset.
 
 #### 📝 Getting Your Simkl User ID
 - Visit `https://simkl.com/profile`, the URL becomes `simkl.com/XXXXXXX/` where XXXXXXX is your user ID.
@@ -182,7 +207,7 @@ STEAM=your_steam_api_key
 - Join the following Server for Discord Online Status Support: [Discord Server](https://discord.gg/863bbH2YZ9)
 - Change your status once for it to start tracking.
 
-#### 📝 Getting Your Anilist Token (For Private Anulist Profiles)
+#### 📝 Getting Your AniList Token (For Private AniList Profiles)
 - For Quick setup
   1. Visit `https://anilist.co/api/v2/oauth/authorize?client_id=29217&response_type=token`
   2. Click "Authorize" to get your token and paste it in .env file in "~/.config/fastfetch/.env"
@@ -246,9 +271,15 @@ These commands fetch and format common available stats for a platform:
 | `instagram following` | `456` | Instagram following |
 | `reddit link_karma` | `100` | Link Karma earned |
 | `reddit comment_karma` | `298` | Comment Karma Earned |
+| `steam total_games` | `85` | Games in the visible Steam library |
+| `steam total_hours` | `512.50` | Total hours played |
 | `twitter followers` | `323` | Twitter followers |
 
 </details>
+
+LeetCode rank is the global profile ranking. Contest rating is unavailable until the user has a rating. Instagram may display rounded counts such as `1.2M` when only public page metadata is available. MyAnimeList accepts `anime_count` and `manga_count` as aliases for `anime_total` and `manga_total`.
+
+If a wrapper is blank, run the individual command to see the error. GitHub can display partial results when one API request fails.
 
 ### 🚀 Usage Examples
 

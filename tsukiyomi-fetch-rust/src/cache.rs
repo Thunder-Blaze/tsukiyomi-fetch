@@ -8,7 +8,6 @@
 //!
 //! - **Time-based expiration**: Cached entries automatically expire after a configurable TTL
 //! - **User-aware caching**: Cache entries are tied to specific usernames to prevent data mixing
-//! - **Atomic operations**: Safe concurrent access with proper file locking mechanisms
 //! - **Multiple entry support**: Batch operations for saving multiple cache entries
 //! - **Automatic cleanup**: Old entries are automatically removed when new ones are saved
 //!
@@ -104,7 +103,7 @@ impl CacheEntry {
     ///
     /// `true` if the entry is within the TTL window, `false` if expired
     pub fn is_valid(&self) -> bool {
-        Utc::now().timestamp() - self.timestamp < TTL_SECS
+        (0..TTL_SECS).contains(&Utc::now().timestamp().saturating_sub(self.timestamp))
     }
 
     /// Converts this cache entry to a line format for file storage.
@@ -129,9 +128,9 @@ impl CacheEntry {
 /// `Ok(PathBuf)` with the cache file path, or `Err(FetchError)` if the home
 /// directory cannot be determined.
 fn cache_path() -> Result<PathBuf> {
-    let home =
-        dirs::home_dir().ok_or_else(|| FetchError::cache("Could not determine home directory"))?;
-    Ok(home.join(constants::CACHE_DIR).join(constants::CACHE_FILE))
+    Ok(crate::config::home_dir()?
+        .join(constants::CACHE_DIR)
+        .join(constants::CACHE_FILE))
 }
 
 /// Ensures the cache directory exists, creating it if necessary.
@@ -179,102 +178,17 @@ pub fn get_cached(key: &str, username: &str) -> Result<Option<String>> {
     };
 
     let reader = BufReader::new(file);
-    let mut lines: Vec<String> = reader.lines().collect::<std::io::Result<_>>()?;
-    lines.reverse(); // Check most recent entries first
-
-    for line in lines {
-        if let Some(entry) = CacheEntry::from_line(&line) {
-            if entry.key == key {
-                // Found an entry for this key
-                if entry.username == username && entry.is_valid() {
-                    // Same username and valid cache
-                    return Ok(Some(entry.value));
-                } else {
-                    // Either username changed or cache expired - need to refetch
-                    return Ok(None);
-                }
-            }
-        }
-    }
-
-    Ok(None)
+    let lines = reader.lines().collect::<std::io::Result<Vec<_>>>()?;
+    Ok(lines
+        .iter()
+        .rev()
+        .filter_map(|line| CacheEntry::from_line(line))
+        .find(|entry| entry.key == key)
+        .filter(|entry| entry.username == username && entry.is_valid())
+        .map(|entry| entry.value))
 }
 
-/// Saves a single cache entry, replacing any existing entry with the same key.
-///
-/// This function performs an atomic update of the cache file by:
-/// 1. Reading all existing entries
-/// 2. Filtering out any entries with the same key
-/// 3. Writing back all remaining entries plus the new one
-///
-/// # Arguments
-///
-/// * `key` - The cache key to save
-/// * `value` - The value to cache
-/// * `username` - The username this entry belongs to
-///
-/// # Returns
-///
-/// `Ok(())` if the entry was saved successfully, `Err(FetchError)` on I/O errors.
-pub fn save_cache(key: &str, value: &str, username: &str) -> Result<()> {
-    ensure_cache_dir()?;
-    let path = cache_path()?;
-    let new_entry = CacheEntry::new(key.to_string(), value.to_string(), username.to_string());
-
-    let existing_lines = if path.exists() {
-        let file = File::open(&path)?;
-        BufReader::new(file)
-            .lines()
-            .collect::<std::io::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|line| {
-                if let Some(entry) = CacheEntry::from_line(line) {
-                    // Remove any existing entry for this key (regardless of username)
-                    entry.key != key
-                } else {
-                    true // Keep malformed lines
-                }
-            })
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
-
-    let mut file = File::create(&path)
-        .map_err(|e| FetchError::cache(format!("Failed to create cache file: {}", e)))?;
-
-    for line in existing_lines {
-        writeln!(file, "{}", line)?;
-    }
-    writeln!(file, "{}", new_entry.to_line())?;
-
-    Ok(())
-}
-
-/// Saves multiple cache entries atomically, replacing any existing entries with matching keys.
-///
-/// This is an optimized version of `save_cache` for batch operations. It's particularly
-/// useful when fetching multiple related statistics from a single API call (e.g.,
-/// GitHub user data that includes repos, followers, and following counts).
-///
-/// # Arguments
-///
-/// * `entries` - A slice of (key, value) tuples to cache
-/// * `username` - The username all entries belong to
-///
-/// # Returns
-///
-/// `Ok(())` if all entries were saved successfully, `Err(FetchError)` on I/O errors.
-///
-/// # Example
-///
-/// ```rust
-/// let entries = vec![
-///     ("gh_repos".to_string(), "42".to_string()),
-///     ("gh_followers".to_string(), "123".to_string()),
-/// ];
-/// save_multiple_cache(&entries, "username")?;
-/// ```
+/// Save all metrics returned by a single request.
 pub fn save_multiple_cache(entries: &[(String, String)], username: &str) -> Result<()> {
     ensure_cache_dir()?;
     let path = cache_path()?;

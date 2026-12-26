@@ -1,78 +1,64 @@
-//! # Reddit Statistics Fetcher
-//!
-//! This module handles fetching user statistics from Reddit using the public API.
-//! It retrieves karma information and account details from user profiles.
-//!
-//! ## Supported Parameters
-//!
-//! - `post_karma`: Karma points from posts
-//! - `comment_karma`: Karma points from comments
-//! - `total_karma`: Combined post and comment karma
-//!
-//! ## Implementation
-//!
-//! Uses Reddit's public JSON API which doesn't require authentication
-//! for basic user profile information.
-
+//! Public Reddit profiles may require an OAuth access token.
 use crate::{
-    cache, config,
+    config,
     error::{FetchError, Result},
     http,
 };
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-struct RedditApi {
-    data: Option<RedditUser>,
+struct Response {
+    data: Karma,
 }
-
 #[derive(Deserialize)]
-struct RedditUser {
-    link_karma: u64,
-    comment_karma: u64,
+struct Karma {
+    link_karma: i64,
+    comment_karma: i64,
 }
 
-const SUPPORTED_PARAMS: &[&str] = &["link_karma", "comment_karma"];
+pub fn fetch(metric: &str) -> Result<String> {
+    super::cached(
+        "Reddit",
+        "reddit",
+        metric,
+        &["link_karma", "comment_karma"],
+        |user| {
+            let name = http::encode(user);
+            let body = if let Some(token) = config::token("REDDIT_TOKEN") {
+                http::get(
+                    &format!("https://oauth.reddit.com/user/{name}/about"),
+                    Some(&token),
+                )?
+            } else {
+                match http::get(
+                    &format!("https://www.reddit.com/user/{name}/about.json"),
+                    None,
+                ) {
+                    Err(FetchError::Network(e))
+                        if matches!(e.status().map(|s| s.as_u16()), Some(401 | 403)) =>
+                    {
+                        return Err(FetchError::config(
+                            "Reddit rejected anonymous access. Set REDDIT_TOKEN to an OAuth access token",
+                        ));
+                    }
+                    result => result?,
+                }
+            };
+            let data = serde_json::from_str::<Response>(&body)?.data;
+            Ok(vec![
+                ("link_karma", data.link_karma.to_string()),
+                ("comment_karma", data.comment_karma.to_string()),
+            ])
+        },
+    )
+}
 
-pub fn fetch(subparam: &str) -> Result<String> {
-    if !SUPPORTED_PARAMS.contains(&subparam) {
-        return Err(FetchError::invalid_param("Reddit", subparam));
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn supports_negative_karma() {
+        let response: super::Response =
+            serde_json::from_str(r#"{"data":{"comment_karma":-5,"link_karma":1}}"#).unwrap();
+        assert_eq!(response.data.comment_karma, -5);
     }
-
-    let username = config::get_config_value("Reddit")
-        .ok_or_else(|| FetchError::config("Missing Reddit username. Run with --setup"))?;
-
-    let cache_key = format!("reddit_{}", subparam);
-    if let Ok(Some(cached)) = cache::get_cached(&cache_key, &username) {
-        return Ok(cached);
-    }
-
-    let url = http::endpoints::REDDIT_USER.url(&[&username]);
-    let response_text = http::get_with_retry(&url, None)?;
-    let response: RedditApi = serde_json::from_str(&response_text)
-        .map_err(|e| FetchError::parse(&format!("Failed to parse JSON: {}", e)))?;
-
-    let data: RedditUser = match response.data {
-        Some(data) => data,
-        None => return Err(FetchError::api("Reddit", "No user data found")),
-    };
-
-    let link_karma = data.link_karma.to_string();
-
-    let comment_karma = data.comment_karma.to_string();
-
-    let entries = vec![
-        ("reddit_link_karma".to_string(), link_karma.clone()),
-        ("reddit_comment_karma".to_string(), comment_karma.clone()),
-    ];
-
-    cache::save_multiple_cache(&entries, &username)?;
-
-    let value = match subparam {
-        "link_karma" => link_karma,
-        "comment_karma" => comment_karma,
-        _ => unreachable!(),
-    };
-
-    Ok(value)
 }
