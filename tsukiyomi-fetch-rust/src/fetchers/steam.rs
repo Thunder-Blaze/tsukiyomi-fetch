@@ -33,21 +33,67 @@ fn stats(body: &str) -> Result<super::Stats> {
     ])
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    super::cached(
-        "Steam",
-        "steam",
-        metric,
-        &["total_games", "total_hours"],
-        |user| {
-            let key = http::encode(&config::required_token("STEAM")?);
-            let id = http::encode(user);
-            let url = format!(
-                "https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key={key}&steamid={id}&format=json"
-            );
-            stats(&http::get(&url, None)?)
-        },
-    )
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let key = http::encode(&config::required_token("STEAM")?);
+    let id = http::encode(user);
+    let url = format!(
+        "https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key={key}&steamid={id}&format=json"
+    );
+    stats(&http::get(&url, None)?).map(Snapshot::new)
+}
+
+#[derive(Deserialize)]
+struct Level {
+    response: LevelData,
+}
+#[derive(Deserialize)]
+struct LevelData {
+    player_level: u32,
+}
+
+pub fn level(user: &str) -> Result<Snapshot> {
+    let key = http::encode(&config::required_token("STEAM")?);
+    let id = http::encode(user);
+    let url = format!(
+        "https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key={key}&steamid={id}"
+    );
+    let data: Level = serde_json::from_str(&http::get(&url, None)?)?;
+    Ok(Snapshot::new(vec![(
+        "level",
+        data.response.player_level.to_string(),
+    )]))
+}
+
+#[derive(Deserialize)]
+struct Recent {
+    response: RecentGames,
+}
+#[derive(Deserialize)]
+struct RecentGames {
+    total_count: u32,
+    games: Option<Vec<RecentGame>>,
+}
+#[derive(Deserialize)]
+struct RecentGame {
+    name: String,
+    playtime_2weeks: u64,
+}
+
+pub fn recent(user: &str) -> Result<Snapshot> {
+    let key = http::encode(&config::required_token("STEAM")?);
+    let id = http::encode(user);
+    let url = format!(
+        "https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v1/?key={key}&steamid={id}"
+    );
+    let data: Recent = serde_json::from_str(&http::get(&url, None)?)?;
+    let games = data.response.games.unwrap_or_default();
+    let mut stats = vec![("recent_games", data.response.total_count.to_string())];
+    if let Some(game) = games.iter().max_by_key(|g| g.playtime_2weeks) {
+        stats.push(("top_recent_game", game.name.clone()));
+    }
+    Ok(Snapshot::new(stats))
 }
 
 #[cfg(test)]

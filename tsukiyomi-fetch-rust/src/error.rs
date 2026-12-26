@@ -69,11 +69,6 @@ pub enum FetchError {
     /// Requests for unsupported or unknown platforms
     #[error("Platform not found: {platform}")]
     PlatformNotFound { platform: String },
-
-    /// Legacy error handling for backward compatibility
-    /// Automatically converts from `anyhow::Error`
-    #[error("Legacy error: {0}")]
-    Legacy(#[from] anyhow::Error),
 }
 
 /// Type alias for Results using FetchError
@@ -83,6 +78,12 @@ pub enum FetchError {
 pub type Result<T> = std::result::Result<T, FetchError>;
 
 impl FetchError {
+    pub fn transient(&self) -> bool {
+        matches!(self, Self::Network(err) if err.status().map_or_else(
+            || err.is_connect() || err.is_timeout() || err.is_body(),
+            |code| code.is_server_error() || code.as_u16() == 429))
+    }
+
     /// Create a configuration error with a custom message
     ///
     /// # Arguments

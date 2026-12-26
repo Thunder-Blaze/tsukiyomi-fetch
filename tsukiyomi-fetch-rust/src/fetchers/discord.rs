@@ -1,6 +1,5 @@
 //! The presence bot returns plain text, including HTTP 404 for unknown IDs.
 use crate::{
-    config,
     error::{FetchError, Result},
     http,
 };
@@ -16,22 +15,26 @@ fn status(body: &str) -> Result<String> {
     }
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    if metric != "status" {
-        return Err(FetchError::invalid_param("Discord", metric));
-    }
-    let id = config::get_config_value("Discord")
-        .ok_or_else(|| FetchError::config("Missing Discord ID. Run with --setup"))?;
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://tsukiyomi-bot.onrender.com/presences/{}",
-        http::encode(&id)
+        http::encode(user)
     );
-    match http::get(&url, None) {
+    let state = match http::get(&url, None) {
         Err(FetchError::Network(e)) if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
-            Ok("NotFound".into())
+            "NotFound".into()
         }
-        result => status(&result?),
-    }
+        result => status(&result?)?,
+    };
+    let unknown = state == "NotFound";
+    let snapshot = Snapshot::new(vec![("status", state)]);
+    Ok(if unknown {
+        snapshot.with_note("Discord bot does not track this user")
+    } else {
+        snapshot
+    })
 }
 
 #[cfg(test)]

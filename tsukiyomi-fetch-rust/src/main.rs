@@ -1,36 +1,3 @@
-//! # Tsukiyomi-Fetch
-//!
-//! A fast, multi-platform statistics fetcher written in Rust.
-//!
-//! Tsukiyomi-Fetch is a command-line tool that retrieves user statistics from various platforms
-//! including GitHub, Codeforces, CodeChef, LeetCode, AniList, and many others. It features
-//! intelligent caching, configurable output formatting, and a wrapper mode for integration
-//! with system information tools like fastfetch.
-//!
-//! ## Features
-//!
-//! - **Multi-platform support**: Fetch statistics from 12+ different platforms
-//! - **Intelligent caching**: Automatic caching with configurable TTL to reduce API calls
-//! - **Wrapper mode**: Special formatting for integration with system fetch tools
-//! - **Configuration management**: Interactive setup and persistent configuration storage
-//! - **Error handling**: Comprehensive error types with detailed messages
-//! - **Retry logic**: Automatic retry with exponential backoff for network requests
-//!
-//! ## Supported Platforms
-//!
-//! - GitHub (repositories, followers, stars, etc.)
-//! - Codeforces (rating, max rating)
-//! - CodeChef (rating, max rating)
-//! - LeetCode (ranking)
-//! - AniList (anime/manga statistics)
-//! - MyAnimeList (anime/manga totals)
-//! - Instagram (followers, following)
-//! - Reddit (karma statistics)
-//! - Steam (games, hours played)
-//! - Twitter (followers)
-//! - Discord (status)
-//! - Simkl (movies, TV shows, anime)
-
 mod cache;
 mod config;
 mod constants;
@@ -39,142 +6,162 @@ mod fetchers;
 mod http;
 mod wrapper;
 
-use error::Result;
-use std::env;
+use cache::Mode;
+use error::{FetchError, Result};
+use fetchers::{PROVIDERS, Provider};
+use std::{env, time::Instant};
 
-/// Displays the help message with usage information, supported platforms, and examples.
-///
-/// This function prints comprehensive usage instructions including:
-/// - Command syntax and options
-/// - List of all supported platforms and their available metrics
-/// - Wrapper mode options for integration with other tools
-/// - Usage examples for common operations
-fn print_help() {
-    println!("tsukiyomi-fetch - A fast statistics fetcher for various platforms");
-    println!();
-    println!("USAGE:");
-    println!("    tsukiyomi-fetch <platform> <metric> [options]");
-    println!("    tsukiyomi-fetch wrapper <platform> [--color <color>] [--icon <icon>...]");
-    println!("    tsukiyomi-fetch --setup");
-    println!("    tsukiyomi-fetch --help");
-    println!();
-    println!("PLATFORMS:");
-    println!("    github       GitHub statistics (repos, followers, following, stars, forks, prs)");
-    println!("    codeforces   Codeforces ratings (rating, maxrating)");
-    println!("    codechef     CodeChef ratings (rating, maxrating)");
-    println!("    leetcode     LeetCode statistics (rank, rating)");
-    println!("    anilist      AniList statistics (anime_count, manga_count, episodes, chapters)");
+fn help() {
     println!(
-        "    simkl        Simkl statistics (totalhours or movies, tv, anime with completed/hours)"
+        "tsukiyomi-fetch <platform> <metric> [--offline | --refresh]
+tsukiyomi-fetch simkl <movies|tv|anime> [hours|completed]
+tsukiyomi-fetch wrapper <platform> [--color NAME] [--icon GLYPH ...]
+tsukiyomi-fetch doctor [platform]
+tsukiyomi-fetch --setup | --version | --help\n"
     );
-    println!("    myanimelist  MyAnimeList statistics (anime_total, manga_total, etc.)");
-    println!("    instagram    Instagram statistics (followers, following)");
-    println!("    reddit       Reddit statistics (link_karma, comment_karma)");
-    println!("    steam        Steam statistics (total_games, total_hours)");
-    println!("    twitter      Twitter statistics (followers)");
-    println!("    discord      Discord statistics (status)");
-    println!();
-    println!("OPTIONS:");
-    println!("    --version, -V   Show version");
-    println!("    --setup      Interactive configuration setup");
-    println!("    --help, -h   Show this help message");
-    println!();
-    println!("WRAPPER OPTIONS:");
-    println!("    --color      Set color (black, red, green, yellow, blue, magenta, cyan, white)");
-    println!("    --icon       Set custom icons (can be used multiple times)");
-    println!();
-    println!("EXAMPLES:");
-    println!("    tsukiyomi-fetch github repos");
-    println!("    tsukiyomi-fetch wrapper github --color cyan --icon R --icon P");
-    println!("    tsukiyomi-fetch --setup");
+    for provider in PROVIDERS {
+        println!(
+            "  {:<14} {}",
+            provider.id,
+            provider.metrics().collect::<Vec<_>>().join(", ")
+        );
+    }
 }
 
-/// Main entry point for the Tsukiyomi-Fetch application.
-///
-/// This function handles command-line argument parsing and dispatches requests to the
-/// appropriate fetcher modules. It supports several modes of operation:
-///
-/// - **Setup mode**: Interactive configuration (`--setup`)
-/// - **Help mode**: Display usage information (`--help`, `-h`)
-/// - **Wrapper mode**: Special formatting for fastfetch integration (`wrapper <platform>`)
-/// - **Direct fetch mode**: Fetch specific metrics from platforms (`<platform> <metric>`)
-///
-/// The function loads environment variables, validates arguments, and routes requests
-/// to the corresponding platform fetchers. All results are cached automatically to
-/// reduce API calls and improve performance.
-///
-/// # Returns
-///
-/// Returns `Ok(())` on successful execution, or a `FetchError` if any operation fails.
-///
-/// # Examples
-///
-/// ```bash
-/// # Setup configuration
-/// tsukiyomi-fetch --setup
-///
-/// # Fetch GitHub repositories
-/// tsukiyomi-fetch github repos
-///
-/// # Use wrapper mode with custom styling
-/// tsukiyomi-fetch wrapper github --color cyan --icon
-/// ```
-fn main() -> Result<()> {
+fn doctor(target: Option<&String>) -> Result<()> {
+    let providers = match target {
+        Some(id) => std::slice::from_ref(fetchers::find(id)?),
+        None => PROVIDERS,
+    };
+    let mut failed = false;
+    for p in providers {
+        let Some(user) = config::get_config_value(p.label) else {
+            println!("{:<16} SKIP   Not configured", p.label);
+            failed |= target.is_some();
+            continue;
+        };
+        let start = Instant::now();
+        let report = p.collect(&user, &[], Mode::Refresh)?;
+        let status = if !report.errors.is_empty() {
+            failed = true;
+            "ERROR"
+        } else if !report.notes.is_empty() {
+            "WARN"
+        } else {
+            "OK"
+        };
+        let info = report
+            .notes
+            .into_iter()
+            .chain(report.errors)
+            .collect::<Vec<_>>()
+            .join("; ");
+        println!(
+            "{:<16} {status:<6} {:>5}ms {info}",
+            p.label,
+            start.elapsed().as_millis()
+        );
+    }
+    if failed {
+        return Err(FetchError::config("Some provider checks failed"));
+    }
+    Ok(())
+}
+
+fn metric(p: &Provider, args: &[String]) -> Result<&'static str> {
+    match args {
+        [media, ..]
+            if p.id == "simkl"
+                && matches!(media.as_str(), "tv" | "movies" | "anime")
+                && args.len() <= 2 =>
+        {
+            let stat = args.get(1).map_or("completed", String::as_str);
+            p.canonical(&format!("{media}_{stat}"))
+        }
+        [name] => p.canonical(name),
+        _ => Err(FetchError::config("Expected one metric. See --help")),
+    }
+}
+
+fn run() -> Result<()> {
     config::load_env();
-    let args: Vec<_> = env::args().collect();
-    if let Some(a) = args.get(1) {
-        if a == "--version" || a == "-V" {
+    let mut args: Vec<_> = env::args().skip(1).collect();
+    let offline = args.iter().any(|a| a == "--offline");
+    let refresh = args.iter().any(|a| a == "--refresh");
+    if offline && refresh {
+        return Err(FetchError::config("Choose --refresh or --offline"));
+    }
+    args.retain(|a| a != "--offline" && a != "--refresh");
+    let mode = if offline {
+        Mode::Offline
+    } else if refresh {
+        Mode::Refresh
+    } else {
+        Mode::Normal
+    };
+    let command = args.first().map_or("--help", String::as_str);
+    match command {
+        "--help" | "-h" => {
+            help();
+            return Ok(());
+        }
+        "--version" | "-V" => {
             println!("tsukiyomi-fetch {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
-        if a == "--help" || a == "-h" {
-            print_help();
-            return Ok(());
-        }
-        if a == "--setup" {
-            config::setup()?;
-            println!("Configuration setup complete. Please run again without --setup.");
-            return Ok(());
-        }
+        "--setup" => return config::setup(),
+        "doctor" if offline => return Err(FetchError::config("doctor requires a live connection")),
+        "doctor" => return doctor(args.get(1)),
+        _ => {}
     }
-    if args.len() < 3 {
-        print_help();
-        return Ok(());
-    }
-    if args.len() >= 3 && args[1] == "wrapper" {
-        let Some(platform) = args.get(2) else {
-            print_help();
-            return Ok(());
-        };
-
-        let extra_args = args[3..].to_vec(); // collect remaining args
-        let output = wrapper::run_wrapper(platform, &extra_args)?;
-        println!("{output}");
-        return Ok(());
-    }
-    let platform = &args[1];
-    let sub = &args[2];
-    let sub2 = args.get(3).map(|s| s.as_str());
-
-    let output = match platform.as_str() {
-        "github" => fetchers::github::fetch(sub)?,
-        "codeforces" => fetchers::codeforces::fetch(sub)?,
-        "codechef" => fetchers::codechef::fetch(sub)?,
-        "leetcode" => fetchers::leetcode::fetch(sub)?,
-        "simkl" => fetchers::simkl::fetch(sub, sub2)?,
-        "anilist" => fetchers::anilist::fetch(sub)?,
-        "myanimelist" => fetchers::myanimelist::fetch(sub)?,
-        "instagram" => fetchers::instagram::fetch(sub)?,
-        "reddit" => fetchers::reddit::fetch(sub)?,
-        "steam" => fetchers::steam::fetch(sub)?,
-        "twitter" => fetchers::twitter::fetch(sub)?,
-        "discord" => fetchers::discord::fetch(sub)?,
-        _ => {
-            print_help();
-            return Ok(());
+    let wrapper = command == "wrapper";
+    let index = usize::from(wrapper);
+    let platform = args
+        .get(index)
+        .ok_or_else(|| FetchError::config("Expected a platform"))?;
+    let p = fetchers::find(platform)?;
+    let rest = &args[index + 1..];
+    let user = match config::get_config_value(p.label) {
+        Some(user) => user,
+        None if wrapper => return Ok(()),
+        None => {
+            return Err(FetchError::config(format!(
+                "Missing {} profile. Run --setup",
+                p.label
+            )));
         }
     };
-
-    println!("{}", output);
+    if wrapper {
+        let report = p.collect(&user, p.defaults, mode)?;
+        println!("{}", wrapper::render(p, &report.values, rest));
+    } else {
+        let key = metric(p, rest)?;
+        let report = p.collect(&user, &[key], mode)?;
+        if report.stale {
+            eprintln!("Using stale data for {}", p.label);
+        }
+        if let Some(value) = report.values.get(key) {
+            println!("{value}");
+        } else {
+            return Err(FetchError::api(
+                p.label,
+                report
+                    .errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| format!("No {key} available")),
+            ));
+        }
+    }
     Ok(())
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }

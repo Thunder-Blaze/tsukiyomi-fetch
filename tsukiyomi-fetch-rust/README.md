@@ -1,6 +1,6 @@
 # tsukiyomi-fetch
 
-`tsukiyomi-fetch` is a performance-optimized Rust-powered stats fetcher with 24-hour caching and HTTP retries.
+`tsukiyomi-fetch` is a performance-optimized Rust-powered stats fetcher with per-provider caching and HTTP retries.
 It is designed to integrate seamlessly with [Fastfetch](https://github.com/fastfetch-cli/fastfetch), providing wrappers for fetching and formatting platform statistics with minimal latency.
 
 ---
@@ -8,7 +8,7 @@ It is designed to integrate seamlessly with [Fastfetch](https://github.com/fastf
 ## Features
 
 - Rust-powered backend for blazing fast execution  
-- Intelligent caching system with 24-hour TTL  
+- Atomic snapshots, offline reads, and provider diagnostics
 - Timeouts and retries for transient HTTP errors
 - Wrapper commands for easy usage  
 - Customizable output formatting (icon colors, glyphs, etc.)  

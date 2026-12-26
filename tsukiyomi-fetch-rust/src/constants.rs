@@ -16,15 +16,7 @@
 /// User agent string sent with HTTP requests to identify the application
 pub const APP_USER_AGENT: &str = concat!("tsukiyomi-fetch/", env!("CARGO_PKG_VERSION"));
 
-/// Cache time-to-live in seconds (24 hours)
-/// Controls how long cached data remains valid before requiring refresh
-pub const CACHE_TTL_SECONDS: i64 = 60 * 60 * 24; // 1 day
-
-/// Directory path for cache storage, relative to user's home directory
-pub const CACHE_DIR: &str = ".cache/fastfetch";
-
-/// Filename for the cache file that stores fetched data
-pub const CACHE_FILE: &str = "tsukiyomi.cache";
+pub const CACHE_DIR: &str = ".cache/fastfetch/tsukiyomi";
 
 /// Directory path for configuration storage, relative to user's home directory
 pub const CONFIG_DIR: &str = ".config/fastfetch";

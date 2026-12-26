@@ -14,43 +14,49 @@ struct Response {
 struct Karma {
     link_karma: i64,
     comment_karma: i64,
+    total_karma: Option<i64>,
+    created_utc: Option<f64>,
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    super::cached(
-        "Reddit",
-        "reddit",
-        metric,
-        &["link_karma", "comment_karma"],
-        |user| {
-            let name = http::encode(user);
-            let body = if let Some(token) = config::token("REDDIT_TOKEN") {
-                http::get(
-                    &format!("https://oauth.reddit.com/user/{name}/about"),
-                    Some(&token),
-                )?
-            } else {
-                match http::get(
-                    &format!("https://www.reddit.com/user/{name}/about.json"),
-                    None,
-                ) {
-                    Err(FetchError::Network(e))
-                        if matches!(e.status().map(|s| s.as_u16()), Some(401 | 403)) =>
-                    {
-                        return Err(FetchError::config(
-                            "Reddit rejected anonymous access. Set REDDIT_TOKEN to an OAuth access token",
-                        ));
-                    }
-                    result => result?,
-                }
-            };
-            let data = serde_json::from_str::<Response>(&body)?.data;
-            Ok(vec![
-                ("link_karma", data.link_karma.to_string()),
-                ("comment_karma", data.comment_karma.to_string()),
-            ])
-        },
-    )
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let name = http::encode(user);
+    let body = if let Some(token) = config::token("REDDIT_TOKEN") {
+        http::get(
+            &format!("https://oauth.reddit.com/user/{name}/about"),
+            Some(&token),
+        )?
+    } else {
+        match http::get(
+            &format!("https://www.reddit.com/user/{name}/about.json"),
+            None,
+        ) {
+            Err(FetchError::Network(e))
+                if matches!(e.status().map(|s| s.as_u16()), Some(401 | 403)) =>
+            {
+                return Err(FetchError::config(
+                    "Reddit rejected anonymous access. Set REDDIT_TOKEN to an OAuth access token",
+                ));
+            }
+            result => result?,
+        }
+    };
+    let data = serde_json::from_str::<Response>(&body)?.data;
+    let mut stats = vec![
+        ("link_karma", data.link_karma.to_string()),
+        ("comment_karma", data.comment_karma.to_string()),
+    ];
+    if let Some(total) = data.total_karma {
+        stats.push(("total_karma", total.to_string()));
+    }
+    if let Some(created) = data.created_utc {
+        stats.push((
+            "age_days",
+            ((chrono::Utc::now().timestamp() - created as i64) / 86400).to_string(),
+        ));
+    }
+    Ok(Snapshot::new(stats))
 }
 
 #[cfg(test)]

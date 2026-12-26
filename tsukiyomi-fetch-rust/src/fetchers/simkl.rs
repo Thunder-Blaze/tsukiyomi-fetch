@@ -44,34 +44,20 @@ fn stats(body: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-pub fn fetch(media: &str, stat: Option<&str>) -> Result<String> {
-    let metric = if media == "totalhours" && stat.is_none() {
-        media.to_string()
-    } else {
-        format!("{media}_{}", stat.unwrap_or("completed"))
-    };
-    let supported = [
-        "totalhours",
-        "anime_completed",
-        "anime_hours",
-        "movies_completed",
-        "movies_hours",
-        "tv_completed",
-        "tv_hours",
-    ];
-    super::cached("Simkl", "sk", &metric, &supported, |user| {
-        let id = user
-            .parse::<u64>()
-            .ok()
-            .filter(|id| *id > 0)
-            .ok_or_else(|| FetchError::config("Simkl requires a positive numeric user ID"))?;
-        let client = http::encode(&config::required_token("SIMKL_CLIENT_ID")?);
-        let version = env!("CARGO_PKG_VERSION");
-        let url = format!(
-            "https://api.simkl.com/users/{id}/stats?client_id={client}&app-name=tsukiyomi-fetch&app-version={version}"
-        );
-        stats(&http::get(&url, config::token("SIMKL_TOKEN").as_deref())?)
-    })
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let id = user
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| FetchError::config("Simkl requires a positive numeric user ID"))?;
+    let client = http::encode(&config::required_token("SIMKL_CLIENT_ID")?);
+    let version = env!("CARGO_PKG_VERSION");
+    let url = format!(
+        "https://api.simkl.com/users/{id}/stats?client_id={client}&app-name=tsukiyomi-fetch&app-version={version}"
+    );
+    stats(&http::get(&url, config::token("SIMKL_TOKEN").as_deref())?).map(Snapshot::new)
 }
 
 #[cfg(test)]

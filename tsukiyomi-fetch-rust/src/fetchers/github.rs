@@ -43,13 +43,18 @@ struct GHUser {
 struct Repository {
     stargazers_count: u64,
     forks_count: u64,
+    language: Option<String>,
 }
 
 fn totals(mut page: impl FnMut(usize) -> Result<String>) -> Result<super::Stats> {
+    let mut languages = std::collections::BTreeMap::<String, usize>::new();
     let (mut stars, mut forks) = (0, 0);
     for number in 1.. {
         let repos: Vec<Repository> = serde_json::from_str(&page(number)?)?;
         for repo in &repos {
+            if let Some(language) = &repo.language {
+                *languages.entry(language.clone()).or_default() += 1;
+            }
             stars += repo.stargazers_count;
             forks += repo.forks_count;
         }
@@ -57,10 +62,11 @@ fn totals(mut page: impl FnMut(usize) -> Result<String>) -> Result<super::Stats>
             break;
         }
     }
-    Ok(vec![
-        ("stars", stars.to_string()),
-        ("forks", forks.to_string()),
-    ])
+    let mut stats = vec![("stars", stars.to_string()), ("forks", forks.to_string())];
+    if let Some((lang, _)) = languages.into_iter().max_by_key(|(_, n)| *n) {
+        stats.push(("language", lang));
+    }
+    Ok(stats)
 }
 
 #[derive(Deserialize)]
@@ -68,40 +74,43 @@ struct Search {
     total_count: u64,
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    super::cached(
-        "GitHub",
-        "gh",
-        metric,
-        &["repos", "followers", "following", "stars", "forks", "prs"],
-        |user| {
-            let user = http::encode(user);
-            match metric {
-                "stars" | "forks" => totals(|page| {
-                    let url = format!(
-                        "https://api.github.com/users/{user}/repos?type=owner&per_page=100&page={page}"
-                    );
-                    http::get(&url, None)
-                }),
-                "prs" => {
-                    let url = format!(
-                        "https://api.github.com/search/issues?q=author:{user}+type:pr&per_page=1"
-                    );
-                    let search: Search = serde_json::from_str(&http::get(&url, None)?)?;
-                    Ok(vec![("prs", search.total_count.to_string())])
-                }
-                _ => {
-                    let url = format!("https://api.github.com/users/{user}");
-                    let profile: GHUser = serde_json::from_str(&http::get(&url, None)?)?;
-                    Ok(vec![
-                        ("repos", profile.public_repos.to_string()),
-                        ("followers", profile.followers.to_string()),
-                        ("following", profile.following.to_string()),
-                    ])
-                }
-            }
-        },
-    )
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let user = http::encode(user);
+    let url = format!("https://api.github.com/users/{user}");
+    let profile: GHUser = serde_json::from_str(&http::get(&url, None)?)?;
+    Ok(Snapshot::new(vec![
+        ("repos", profile.public_repos.to_string()),
+        ("followers", profile.followers.to_string()),
+        ("following", profile.following.to_string()),
+    ]))
+}
+
+pub fn repositories(user: &str) -> Result<Snapshot> {
+    let user = http::encode(user);
+    totals(|page| {
+        let url = format!(
+            "https://api.github.com/users/{user}/repos?type=owner&per_page=100&page={page}"
+        );
+        http::get(&url, None)
+    })
+    .map(Snapshot::new)
+}
+
+fn search(user: &str, kind: &str, metric: &str) -> Result<Snapshot> {
+    let user = http::encode(user);
+    let url =
+        format!("https://api.github.com/search/issues?q=author:{user}+type:{kind}&per_page=1");
+    let data: Search = serde_json::from_str(&http::get(&url, None)?)?;
+    Ok(Snapshot::new(vec![(metric, data.total_count.to_string())]))
+}
+
+pub fn prs(user: &str) -> Result<Snapshot> {
+    search(user, "pr", "prs")
+}
+pub fn issues(user: &str) -> Result<Snapshot> {
+    search(user, "issue", "issues")
 }
 
 #[cfg(test)]

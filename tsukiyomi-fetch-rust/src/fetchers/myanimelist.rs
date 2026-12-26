@@ -19,6 +19,10 @@ struct UserStats {
 
 #[derive(Deserialize)]
 struct AnimeStats {
+    watching: u32,
+    dropped: u32,
+    plan_to_watch: u32,
+    mean_score: f64,
     days_watched: f32,
     episodes_watched: u32,
     total_entries: u32,
@@ -27,6 +31,10 @@ struct AnimeStats {
 
 #[derive(Deserialize)]
 struct MangaStats {
+    reading: u32,
+    dropped: u32,
+    plan_to_read: u32,
+    mean_score: f64,
     days_read: f32,
     chapters_read: u32,
     volumes_read: u32,
@@ -34,21 +42,17 @@ struct MangaStats {
     completed: u32,
 }
 
-const METRICS: &[&str] = &[
-    "anime_days",
-    "anime_episodes",
-    "anime_total",
-    "anime_completed",
-    "manga_days",
-    "manga_chapters",
-    "manga_volumes",
-    "manga_total",
-    "manga_completed",
-];
-
 fn jikan(body: &str) -> Result<super::Stats> {
     let data = serde_json::from_str::<MALStats>(body)?.data;
     Ok(vec![
+        ("anime_watching", data.anime.watching.to_string()),
+        ("anime_dropped", data.anime.dropped.to_string()),
+        ("anime_planned", data.anime.plan_to_watch.to_string()),
+        ("anime_score", data.anime.mean_score.to_string()),
+        ("manga_reading", data.manga.reading.to_string()),
+        ("manga_dropped", data.manga.dropped.to_string()),
+        ("manga_planned", data.manga.plan_to_read.to_string()),
+        ("manga_score", data.manga.mean_score.to_string()),
         ("anime_days", data.anime.days_watched.to_string()),
         ("anime_episodes", data.anime.episodes_watched.to_string()),
         ("anime_total", data.anime.total_entries.to_string()),
@@ -64,7 +68,7 @@ fn jikan(body: &str) -> Result<super::Stats> {
 fn profile(html: &str) -> Result<super::Stats> {
     let section = Regex::new(r#"<div\s+class="stats (anime|manga)">"#)?;
     let value = Regex::new(
-        r">(Days:|Total Entries|Completed|Episodes|Chapters|Volumes)\s*</(?:span|a)>\s*(?:<span[^>]*>)?\s*([0-9][0-9,.]*)",
+        r">(Watching|Reading|Dropped|Plan to Watch|Plan to Read|Mean Score:|Days:|Total Entries|Completed|Episodes|Chapters|Volumes)\s*</(?:span|a)>\s*(?:<span[^>]*>)?\s*([0-9][0-9,.]*)",
     )?;
     let mut stats = Vec::new();
     for found in section.captures_iter(html) {
@@ -72,6 +76,14 @@ fn profile(html: &str) -> Result<super::Stats> {
         let block = section.split(tail).next().unwrap_or_default();
         for item in value.captures_iter(block) {
             let key = match (&found[1], &item[1]) {
+                ("anime", "Watching") => "anime_watching",
+                ("anime", "Dropped") => "anime_dropped",
+                ("anime", "Plan to Watch") => "anime_planned",
+                ("anime", "Mean Score:") => "anime_score",
+                ("manga", "Reading") => "manga_reading",
+                ("manga", "Dropped") => "manga_dropped",
+                ("manga", "Plan to Read") => "manga_planned",
+                ("manga", "Mean Score:") => "manga_score",
                 ("anime", "Days:") => "anime_days",
                 ("anime", "Total Entries") => "anime_total",
                 ("anime", "Completed") => "anime_completed",
@@ -92,22 +104,16 @@ fn profile(html: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    let metric = match metric {
-        "anime_count" => "anime_total",
-        "manga_count" => "manga_total",
-        other => other,
-    };
-    super::cached("MyAnimeList", "mal", metric, METRICS, |user| {
-        let name = http::encode(user);
-        let url = format!("https://api.jikan.moe/v4/users/{name}/statistics");
-        http::get(&url, None)
-            .and_then(|body| jikan(&body))
-            .or_else(|_| {
-                let url = format!("https://myanimelist.net/profile/{name}");
-                profile(&http::get(&url, None)?)
-            })
-    })
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let name = http::encode(user);
+    let url = format!("https://api.jikan.moe/v4/users/{name}/statistics");
+    if let Ok(stats) = http::get(&url, None).and_then(|body| jikan(&body)) {
+        return Ok(Snapshot::new(stats));
+    }
+    let url = format!("https://myanimelist.net/profile/{name}");
+    Ok(Snapshot::new(profile(&http::get(&url, None)?)?).with_note("Public profile fallback"))
 }
 
 #[cfg(test)]

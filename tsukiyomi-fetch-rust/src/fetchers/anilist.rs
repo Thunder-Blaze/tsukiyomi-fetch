@@ -53,7 +53,17 @@ struct AniStats {
 }
 
 #[derive(Deserialize)]
+struct Genre {
+    genre: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct AnimeStats {
+    #[serde(rename = "meanScore")]
+    mean_score: f64,
+    #[serde(rename = "minutesWatched")]
+    minutes_watched: u64,
+    genres: Vec<Genre>,
     count: u32,
     #[serde(rename = "episodesWatched")]
     episodes_watched: u32,
@@ -61,33 +71,39 @@ struct AnimeStats {
 
 #[derive(Deserialize)]
 struct MangaStats {
+    #[serde(rename = "meanScore")]
+    mean_score: f64,
     count: u32,
     #[serde(rename = "chaptersRead")]
     chapters_read: u32,
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    super::cached(
-        "AniList",
-        "al",
-        metric,
-        &["anime_count", "episodes", "manga_count", "chapters"],
-        |user| {
-            let query = "query ($name: String) { User(name: $name) { statistics { anime { count episodesWatched } manga { count chaptersRead } } } }";
-            let body = http::graphql(
-                "https://graphql.anilist.co",
-                query,
-                user,
-                config::token("ANILIST").as_deref(),
-            )?;
-            let response: AniListResponse = serde_json::from_str(&body)?;
-            let stats = response.data.user.statistics;
-            Ok(vec![
-                ("anime_count", stats.anime.count.to_string()),
-                ("episodes", stats.anime.episodes_watched.to_string()),
-                ("manga_count", stats.manga.count.to_string()),
-                ("chapters", stats.manga.chapters_read.to_string()),
-            ])
-        },
-    )
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let query = "query ($name: String) { User(name: $name) { statistics { anime { count episodesWatched minutesWatched meanScore genres(limit: 1, sort: [COUNT_DESC]) { genre } } manga { count chaptersRead meanScore } } } }";
+    let body = http::graphql(
+        "https://graphql.anilist.co",
+        query,
+        user,
+        config::token("ANILIST").as_deref(),
+    )?;
+    let response: AniListResponse = serde_json::from_str(&body)?;
+    let stats = response.data.user.statistics;
+    let mut values = vec![
+        ("anime_count", stats.anime.count.to_string()),
+        ("episodes", stats.anime.episodes_watched.to_string()),
+        ("manga_count", stats.manga.count.to_string()),
+        ("chapters", stats.manga.chapters_read.to_string()),
+        (
+            "watch_hours",
+            (stats.anime.minutes_watched / 60).to_string(),
+        ),
+        ("anime_score", stats.anime.mean_score.to_string()),
+        ("manga_score", stats.manga.mean_score.to_string()),
+    ];
+    if let Some(genre) = stats.anime.genres.into_iter().find_map(|g| g.genre) {
+        values.push(("favorite_genre", genre));
+    }
+    Ok(Snapshot::new(values))
 }

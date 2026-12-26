@@ -22,7 +22,7 @@ Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashbo
 
 - **Visual Appeal**: an optional pack of 50+ anime images with clean, minimal layouts
 - **Live Statistics**: Real-time stats from your favorite coding and social platforms
-- **Performance**: Rust-powered backend with intelligent caching (1-day TTL)
+- **Performance**: Rust-powered backend with per-provider caching
 - **Customization**: Easy configuration and modular design
 - **Simplicity**: One-command installation and setup
 
@@ -32,7 +32,7 @@ Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashbo
 - **Multi-Platform Stats**: Dynamic statistics from 8+ platforms
 - **Performance Optimized**: 
   - Rust-powered backend for blazing fast execution
-  - Intelligent caching system (24-hour TTL)
+  - Atomic cache files with provider-specific lifetimes
   - HTTP client with timeouts and retries for transient errors
 - **Easy Setup**: 
   - One-command installation script
@@ -109,7 +109,7 @@ Note - `Curl` and `jq` are required for older bash scripts, but the Rust impleme
 
 ### Installation
 
-The installer copies the bundled Linux executable, which predates the v0.1.3 scraper fixes. To use v0.1.3, complete either installation option below, then build from source as shown under **Use the current Rust version**.
+The installer copies the bundled Linux executable, which predates the recent scraper fixes. To use the current version, complete either installation option below, then build from source as shown under **Use the current Rust version**.
 
 **Option 1: Automated Installation (Recommended)**
 
@@ -139,7 +139,7 @@ chmod +x ~/.config/fastfetch/tsukiyomi-fetch
 
 ### Use the current Rust version
 
-From the repository root on Linux, with a recent stable Rust toolchain installed, run
+From the repository root on Linux, with Rust 1.89 or newer installed, run
 
 ```bash
 cargo build --release --locked --manifest-path tsukiyomi-fetch-rust/Cargo.toml
@@ -296,10 +296,14 @@ If a wrapper is blank, run the individual command to see the error. GitHub can d
 
 ### ⚡ Performance & Caching
 
-- **Cache Location**: `~/.cache/fastfetch/tsukiyomi.cache`
-- **Cache Duration**: 24 hours (86,400 seconds)
-- **Auto-Invalidation**: Cache refreshes when TTL expires or usernames change
-- **Performance**: Rust implementation provides near-instantaneous responses for cached data
+Run `tsukiyomi-fetch doctor` to check all configured profiles live, or `tsukiyomi-fetch doctor instagram` for one service. It reports elapsed time, fallback data, missing credentials, and failures. A failed check exits with a nonzero status.
+
+- `--offline` reads the last saved data for the current username without making requests. `--refresh` forces a new request.
+- The CLI stores one JSON snapshot per API response in `~/.cache/fastfetch/tsukiyomi/`. It ignores the old whitespace-delimited cache. Locks and atomic writes protect simultaneous Fastfetch processes.
+- Default lifetimes are 15 seconds for Discord, one hour for GitHub, six hours for coding and social profiles, 12 hours for AniList and MyAnimeList, and 24 hours for Steam and Simkl.
+- On temporary network failures, slower-changing profiles can use stale results. Explicit refresh and doctor always report the failure.
+
+Use `--help` for the complete metric list. LeetCode `acceptance` counts accepted submissions as a percentage of all submissions. GitHub `language` counts the most common primary language across public repositories. Instagram `bio` and `verified` require the full profile response.
 
 ---
 
@@ -339,12 +343,12 @@ chmod +x ~/.config/fastfetch/tsukiyomi-fetch
 
 ### Cache Issues
 ```bash
-# Clear cache manually
-rm -rf ~/.cache/fastfetch/tsukiyomi.cache
+# Refresh a single provider
+tsukiyomi-fetch wrapper github --refresh
 ```
 
 ### API Rate Limiting
-- The 24-hour cache prevents hitting API rate limits
+- Caching reduces requests to rate-limited APIs
 - If you encounter issues, wait for cache to expire or clear it manually
 
 ### Configuration Not Loading

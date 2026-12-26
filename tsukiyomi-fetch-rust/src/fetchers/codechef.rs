@@ -16,6 +16,23 @@ fn ratings(html: &str) -> Result<super::Stats> {
             stats.push((key, found[1].replace(',', "")));
         }
     }
+    if let Some(stars) = Regex::new(r#"(?s)<div class="rating-star">(.*?)</div>"#)?.captures(html) {
+        let count = stars[1].matches("&#9733;").count();
+        if count > 0 {
+            stats.push(("stars", count.to_string()));
+        }
+    }
+    let ranks = Regex::new(
+        r"(?i)<strong>\s*([0-9,]+|Inactive|Unranked)\s*</strong>\s*</a>\s*(Global|Country) Rank",
+    )?;
+    for found in ranks.captures_iter(html.split("rating-block-dsa").next().unwrap_or_default()) {
+        let key = if found[2].eq_ignore_ascii_case("global") {
+            "global_rank"
+        } else {
+            "country_rank"
+        };
+        stats.push((key, found[1].replace(',', "")));
+    }
     if stats.is_empty() {
         if html.contains("var all_rating = [];") {
             return Ok(vec![
@@ -28,11 +45,11 @@ fn ratings(html: &str) -> Result<super::Stats> {
     Ok(stats)
 }
 
-pub fn fetch(metric: &str) -> Result<String> {
-    super::cached("CodeChef", "cc", metric, &["rating", "maxrating"], |user| {
-        let url = format!("https://www.codechef.com/users/{}", http::encode(user));
-        ratings(&http::get(&url, None)?)
-    })
+use crate::cache::Snapshot;
+
+pub fn load(user: &str) -> Result<Snapshot> {
+    let url = format!("https://www.codechef.com/users/{}", http::encode(user));
+    ratings(&http::get(&url, None)?).map(Snapshot::new)
 }
 
 #[cfg(test)]
