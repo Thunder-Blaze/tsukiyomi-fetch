@@ -1,13 +1,17 @@
 mod anilist;
+mod atcoder;
+mod chess;
 mod codechef;
 mod codeforces;
 mod discord;
 mod github;
 mod instagram;
 mod leetcode;
+mod monkeytype;
 mod myanimelist;
 mod reddit;
 mod simkl;
+mod stackoverflow;
 mod steam;
 mod twitter;
 
@@ -80,11 +84,27 @@ pub static PROVIDERS: &[Provider] = &[
         load => ["total_games","total_hours"], level => ["level"],recent => ["recent_games","top_recent_game"]),
     provider!(twitter, "Twitter", "username", &["TWITTER"], &[""],
         6*HOUR,["followers"],load => ["followers"]),
+    provider!(chess, "Chess.com", "username", &[], &["♔","♞","♟"],
+        6*HOUR,["rapid","blitz","bullet"],
+        load => ["rapid","rapid_best","blitz","blitz_best","bullet","bullet_best","daily","daily_best"]),
+    provider!(stackoverflow, "Stack Overflow", "numeric user ID", &[], &["★","✓","◆"],
+        6*HOUR,["reputation","answers","badges"],
+        load => ["reputation","answers","questions","views","badges","gold","silver","bronze"]),
+    provider!(atcoder, "AtCoder", "username", &[], &["","↑"],
+        6*HOUR,["rating","maxrating"],
+        load => ["rating","maxrating","rank","contests"]),
+    provider!(monkeytype, "Monkeytype", "username", &[], &["WPM","ACC","Tests"],
+        6*HOUR,["wpm","accuracy","tests"],
+        load => ["tests","hours","streak","wpm","accuracy","wpm15","wpm30","wpm60","wpm120"]),
     provider!(discord, "Discord", "numeric ID", &[], &["", "", "", "", ""],
         15,["status"],load => ["status"]),
 ];
 
 pub fn find(id: &str) -> Result<&'static Provider> {
+    let id = match id {
+        "chess.com" | "chesscom" => "chess",
+        _ => id,
+    };
     PROVIDERS
         .iter()
         .find(|p| p.id.eq_ignore_ascii_case(id))

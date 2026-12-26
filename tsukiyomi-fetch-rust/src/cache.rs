@@ -24,6 +24,8 @@ pub enum Mode {
 pub struct Snapshot {
     pub values: BTreeMap<String, String>,
     pub note: Option<String>,
+    #[serde(skip)]
+    pub backoff: Option<u64>,
 }
 
 /// Remote profile text must be safe to print in one terminal row.
@@ -45,6 +47,7 @@ impl Snapshot {
                 .map(|(name, value)| (name.to_owned(), clean(&value)))
                 .collect(),
             note: None,
+            backoff: None,
         }
     }
 
@@ -207,6 +210,12 @@ impl Cache {
                 return Err(err);
             }
         };
+        if let Some(seconds) = data.backoff
+            && lock.is_ok()
+        {
+            let until = Utc::now().timestamp() + seconds.min(86400) as i64;
+            let _ = fs::write(self.path.with_extension("retry"), until.to_string());
+        }
         let record = Record {
             user: user.to_owned(),
             timestamp: Utc::now().timestamp_millis(),

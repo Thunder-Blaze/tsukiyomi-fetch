@@ -72,7 +72,7 @@ You can customize wrapper output with flags:
 - Discord  
 - Codeforces  
 - CodeChef  
-- LeetCode
+- LeetCode, AtCoder, Stack Overflow, Chess.com, and Monkeytype
 - AniList, MyAnimeList, and Simkl
 - Instagram, Reddit, Steam, and X (Twitter)
 

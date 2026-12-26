@@ -29,7 +29,7 @@ Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashbo
 ## Features
 
 - **Beautiful Interface**: Minimal and clean Fastfetch configuration with an optional pack of 50+ anime images
-- **Multi-Platform Stats**: Dynamic statistics from 8+ platforms
+- **Multi-Platform Stats**: Statistics from 16 platforms
 - **Performance Optimized**: 
   - Rust-powered backend for blazing fast execution
   - Atomic cache files with provider-specific lifetimes
@@ -191,6 +191,17 @@ tsukiyomi-fetch all --offline
 ```
 
 Batch requests run up to four providers concurrently. Output follows the requested order and includes successful results even when another provider fails. Refresh checks every endpoint for the selected profiles and respects rate-limit cooldowns.
+
+### Public coding and game profiles
+
+| TOML section | `username` | Example metrics |
+| --- | --- | --- |
+| `[chess]` | [Chess.com](https://support.chess.com/en/articles/9650547-what-is-the-pubapi-and-how-do-i-use-it) handle | `rapid`, `blitz`, `bullet`, `daily`, and `_best` for each control |
+| `[stackoverflow]` | Numeric ID from the [Stack Overflow user page](https://api.stackexchange.com/docs/users-by-ids) | `reputation`, `answers`, `questions`, `views`, `badges`, `gold`, `silver`, `bronze` |
+| `[atcoder]` | [AtCoder](https://atcoder.jp/) handle | Algorithm `rating`, `maxrating`, `rank`, `contests` |
+| `[monkeytype]` | [Monkeytype](https://api.monkeytype.com/docs/) username | `wpm`, `accuracy`, `wpm15`, `wpm30`, `wpm60`, `wpm120`, `tests`, `hours`, `streak` |
+
+Monkeytype `wpm` is the fastest 60-second personal best across test settings. `accuracy` is the accuracy of that same attempt. If a profile has no result for a time control, the metric is unavailable.
 
 ### Credentials
 
