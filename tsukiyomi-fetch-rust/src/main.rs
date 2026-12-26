@@ -5,63 +5,120 @@ mod constants;
 mod error;
 mod fetchers;
 mod http;
-mod wrapper;
+mod output;
 
+use cache::Mode;
 use cli::{Action, Cli};
 use config::{Config, Profile};
 use error::{FetchError, Result};
 use fetchers::{Provider, Report};
 use futures_util::{StreamExt, stream};
+use output::template::Template;
 use std::{process::ExitCode, time::Instant};
 
 const CONCURRENCY: usize = 4;
 
-struct Outcome<'a> {
+struct Request<'a> {
     provider: &'static Provider,
     profile: Option<&'a Profile>,
+    template: Option<Template>,
+    metrics: Vec<&'static str>,
+}
+
+struct Outcome<'a> {
+    request: Request<'a>,
     report: Report,
     elapsed: u128,
+}
+
+impl<'a> Request<'a> {
+    fn prepare(
+        cli: &Cli,
+        action: Action,
+        provider: &'static Provider,
+        config: &'a Config,
+    ) -> Result<Self> {
+        let profile = config.get(provider);
+        let template =
+            if !cli.json && matches!(action, Action::Summary | Action::Wrapper | Action::Batch) {
+                cli.format
+                    .as_deref()
+                    .or_else(|| profile.and_then(|p| p.format.as_deref()))
+                    .map(|s| Template::parse(provider, s))
+                    .transpose()?
+            } else {
+                None
+            };
+        let metrics = match action {
+            Action::Metric(name) => vec![name],
+            Action::Doctor | Action::Refresh => provider.metrics().collect(),
+            _ if cli.json => provider.metrics().collect(),
+            _ => template
+                .as_ref()
+                .map_or_else(|| provider.defaults.to_vec(), Template::metrics),
+        };
+        Ok(Self {
+            provider,
+            profile,
+            template,
+            metrics,
+        })
+    }
+
+    async fn execute(self, action: Action, mode: Mode, skip_missing: bool) -> Outcome<'a> {
+        let start = Instant::now();
+        let mut report = Report::default();
+        if let Some(profile) = self.profile {
+            match self.provider.collect(profile, &self.metrics, mode).await {
+                Ok(data) => report = data,
+                Err(e) => report.errors.push(e.to_string()),
+            }
+            if let Action::Metric(name) = action
+                && report.errors.is_empty()
+                && !report.values.contains_key(name)
+            {
+                report
+                    .errors
+                    .push(format!("No {name} available for this account"));
+            } else if self.template.is_none()
+                && report.errors.is_empty()
+                && report.values.is_empty()
+            {
+                report
+                    .errors
+                    .push("No summary data available for this account".into());
+            }
+        } else if !skip_missing {
+            report.errors.push(format!(
+                "Missing {} profile. Run --setup",
+                self.provider.label
+            ));
+        }
+        Outcome {
+            request: self,
+            report,
+            elapsed: start.elapsed().as_millis(),
+        }
+    }
 }
 
 async fn run(cli: &Cli, config: &Config) -> Result<bool> {
     let selection = cli.selection(config)?;
     let action = selection.action;
-    let targets = selection.providers;
-    let jobs = targets
-        .iter()
-        .copied()
+    let skip_missing = action == Action::Doctor && cli.words.len() == 1;
+    // Validate every field before issuing the first request, including in batches.
+    let requests = selection
+        .providers
+        .into_iter()
+        .map(|provider| Request::prepare(cli, action, provider, config))
+        .collect::<Result<Vec<_>>>()?;
+    let jobs = requests
+        .into_iter()
         .enumerate()
-        .map(|(index, provider)| async move {
-            let profile = config.get(provider);
-            let start = Instant::now();
-            let mut report = Report::default();
-            if let Some(profile) = profile {
-                let metrics: &[&str] = match action {
-                    Action::Doctor | Action::Refresh => &[],
-                    Action::Metric(name) => &[name],
-                    _ => provider.defaults,
-                };
-                match provider.collect(profile, metrics, selection.mode).await {
-                    Ok(data) => report = data,
-                    Err(e) => report.errors.push(e.to_string()),
-                }
-                if let Action::Metric(name) = action
-                    && report.errors.is_empty()
-                    && !report.values.contains_key(name)
-                {
-                    report
-                        .errors
-                        .push(format!("No {name} available for this account"));
-                }
-            }
+        .map(|(index, job)| async move {
             (
                 index,
-                Outcome {
-                    provider,
-                    profile,
-                    report,
-                    elapsed: start.elapsed().as_millis(),
-                },
+                job.execute(action, selection.mode, skip_missing).await,
             )
         });
     // Let fast providers free their slot immediately, then restore display order.
@@ -70,98 +127,44 @@ async fn run(cli: &Cli, config: &Config) -> Result<bool> {
         .collect::<Vec<_>>()
         .await;
     results.sort_unstable_by_key(|(index, _)| *index);
-    let mut success = true;
-    for (_, outcome) in results {
-        success &= display(cli, action, outcome);
-    }
-    Ok(success)
-}
-
-fn display(cli: &Cli, action: Action, out: Outcome<'_>) -> bool {
-    let Outcome {
-        provider: p,
-        profile,
-        report,
-        elapsed,
-    } = out;
-    let Some(profile) = profile else {
-        if action == Action::Doctor && cli.words.len() == 1 {
-            println!("{:<16} SKIP   Not configured", p.label);
-            return true;
-        }
-        if action == Action::Wrapper {
-            return true;
-        }
-        eprintln!("Missing {} profile. Run --setup", p.label);
-        return false;
-    };
-    let ok = report.errors.is_empty();
-    if matches!(action, Action::Doctor | Action::Refresh) {
-        let status = if !ok {
-            "ERROR"
-        } else if !report.notes.is_empty() {
-            "WARN"
-        } else {
-            "OK"
-        };
-        let info = report
-            .notes
-            .into_iter()
-            .chain(report.errors)
-            .collect::<Vec<_>>()
-            .join("; ");
-        println!("{:<16} {status:<6} {elapsed:>5}ms {info}", p.label);
-        return ok;
-    }
-    if action != Action::Wrapper {
-        if report.stale {
-            eprintln!("{}: using stale data", p.label);
-        }
-        for error in &report.errors {
-            eprintln!("{}: {error}", p.label);
-        }
-    }
-    if let Action::Metric(metric) = action {
-        if let Some(value) = report.values.get(metric) {
-            println!("{value}");
-        }
-    } else {
-        let color = cli
-            .color
-            .as_deref()
-            .or(profile.color.as_deref())
-            .unwrap_or("cyan");
-        let icons = if cli.icons.is_empty() {
-            &profile.icons
-        } else {
-            &cli.icons
-        };
-        let value = wrapper::render(p, &report.values, color, icons);
-        if !value.is_empty() {
-            if action == Action::Batch {
-                println!("{:<16} {value}", p.label);
-            } else {
-                println!("{value}");
-            }
-        }
-    }
-    ok || action == Action::Wrapper
+    let rows: Vec<_> = results.into_iter().map(|(_, row)| row).collect();
+    Ok(output::display(cli, action, &rows))
 }
 
 fn execute() -> Result<bool> {
     let cli = Cli::read();
-    if cli.list || (cli.words.is_empty() && !cli.setup && !cli.all) {
-        println!("{}", cli::catalog());
-        return Ok(true);
-    }
-    config::load_env();
     if cli.setup || cli.words == ["migrate"] {
-        if cli.setup && !cli.words.is_empty() {
-            return Err(FetchError::config("Run --setup by itself"));
+        if (cli.setup && !cli.words.is_empty())
+            || cli.list
+            || cli.plain
+            || cli.json
+            || cli.waybar
+            || cli.format.is_some()
+            || cli.all
+            || cli.offline
+            || cli.refresh
+            || cli.color.is_some()
+            || !cli.icons.is_empty()
+        {
+            return Err(FetchError::config("Run --setup or migrate by itself"));
         }
         config::configure(!cli.setup)?;
         return Ok(true);
     }
+    if cli.list || (cli.words.is_empty() && !cli.all) {
+        if cli.waybar || cli.format.is_some() || !cli.words.is_empty() {
+            return Err(FetchError::config(
+                "Expected a platform or --list. See --help",
+            ));
+        }
+        if cli.json {
+            println!("{}", output::catalog());
+        } else {
+            println!("{}", cli::catalog());
+        }
+        return Ok(true);
+    }
+    config::load_env();
     let config = Config::load()?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

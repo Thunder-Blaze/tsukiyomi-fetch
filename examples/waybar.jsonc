@@ -1,0 +1,11 @@
+{
+  "modules-right": ["custom/tsukiyomi"],
+  "custom/tsukiyomi": {
+    "exec": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" github --waybar --format '★ {stars}  •  {repos} repos'",
+    "return-type": "json",
+    "interval": 300,
+    "format": "{text}",
+    "escape": false,
+    "tooltip": true
+  }
+}

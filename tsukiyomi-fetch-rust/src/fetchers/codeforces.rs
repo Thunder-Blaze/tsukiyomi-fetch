@@ -1,39 +1,6 @@
-//! # Codeforces Statistics Fetcher
-//!
-//! This module handles fetching user statistics from the Codeforces API.
-//! Codeforces is a competitive programming platform where users participate
-//! in contests and solve algorithmic problems.
-//!
-//! ## Supported Parameters
-//!
-//! - `rating`: Current contest rating of the user
-//! - `maxrating`: Maximum rating ever achieved by the user
-//!
-//! ## Configuration
-//!
-//! Requires a Codeforces handle (username) to be set in the configuration file.
-//! The Codeforces API is public and doesn't require authentication for basic
-//! user information.
-//!
-//! ## API Endpoint
-//!
-//! Uses the official Codeforces API: `https://codeforces.com/api/user.info?handles={username}`
-//!
-//! ## Rating System
-//!
-//! Codeforces uses a rating system similar to chess ratings:
-//! - Newbie: 0-1199 (gray)
-//! - Pupil: 1200-1399 (green)
-//! - Specialist: 1400-1599 (cyan)
-//! - Expert: 1600-1899 (blue)
-//! - Candidate Master: 1900-2099 (violet)
-//! - Master: 2100-2299 (orange)
-//! - International Master: 2300-2399 (orange)
-//! - Grandmaster: 2400-2999 (red)
-//! - International Grandmaster: 3000+ (red)
-
-use crate::cache::Snapshot;
+//! Codeforces handles without rated contests do not have ratings or ranks.
 use crate::{
+    cache::Snapshot,
     error::{FetchError, Result},
     http,
 };
@@ -67,7 +34,11 @@ pub async fn load(user: &str) -> Result<Snapshot> {
         "https://codeforces.com/api/user.info?handles={}",
         http::encode(user)
     );
-    let response: CFApi = serde_json::from_str(&http::get(&url, None).await?)?;
+    parse(&http::get(&url, None).await?)
+}
+
+fn parse(body: &str) -> Result<Snapshot> {
+    let response: CFApi = serde_json::from_str(body)?;
     let info = response
         .result
         .first()
@@ -86,4 +57,16 @@ pub async fn load(user: &str) -> Result<Snapshot> {
         ("rating", rating(info.rating)),
         ("maxrating", rating(info.max_rating)),
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn missing_ratings_are_valid_only_for_a_real_account() {
+        let response = super::parse(r#"{"status":"OK","result":[{"handle":"new"}]}"#).unwrap();
+        assert_eq!(response.values["maxrating"], "Unrated");
+        assert_eq!(response.values["rank"], "Unrated");
+        assert!(super::parse(r#"{"status":"FAILED"}"#).is_err());
+        assert!(super::parse(r#"{"status":"OK","result":[]}"#).is_err());
+    }
 }

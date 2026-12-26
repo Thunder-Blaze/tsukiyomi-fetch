@@ -58,7 +58,11 @@ pub async fn level(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/?key={key}&steamid={id}"
     );
-    let data: Level = serde_json::from_str(&http::get(&url, None).await?)?;
+    parse_level(&http::get(&url, None).await?)
+}
+
+fn parse_level(body: &str) -> Result<Snapshot> {
+    let data: Level = serde_json::from_str(body)?;
     Ok(Snapshot::new(vec![(
         "level",
         data.response.player_level.to_string(),
@@ -86,7 +90,11 @@ pub async fn recent(user: &str) -> Result<Snapshot> {
     let url = format!(
         "https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v1/?key={key}&steamid={id}"
     );
-    let data: Recent = serde_json::from_str(&http::get(&url, None).await?)?;
+    parse_recent(&http::get(&url, None).await?)
+}
+
+fn parse_recent(body: &str) -> Result<Snapshot> {
+    let data: Recent = serde_json::from_str(body)?;
     let games = data.response.games.unwrap_or_default();
     let mut stats = vec![("recent_games", data.response.total_count.to_string())];
     if let Some(game) = games.iter().max_by_key(|g| g.playtime_2weeks) {
@@ -98,6 +106,25 @@ pub async fn recent(user: &str) -> Result<Snapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recent_games_use_playtime_and_level_uses_player_level() {
+        let recent = parse_recent(
+            r#"{"response":{"total_count":2,"games":[
+            {"name":"A","playtime_2weeks":25},{"name":"B","playtime_2weeks":45}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(recent.values["top_recent_game"], "B");
+        assert_eq!(recent.values["recent_games"], "2");
+        let empty = parse_recent(r#"{"response":{"total_count":0}}"#).unwrap();
+        assert!(!empty.values.contains_key("top_recent_game"));
+        assert_eq!(
+            parse_level(r#"{"response":{"player_level":5}}"#)
+                .unwrap()
+                .values["level"],
+            "5"
+        );
+    }
+
     #[test]
     fn empty_and_private_libraries_differ() {
         assert_eq!(

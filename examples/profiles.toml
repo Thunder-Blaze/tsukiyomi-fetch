@@ -1,0 +1,23 @@
+# Copy the sections you want into ~/.config/fastfetch/tsukiyomi-fetch.toml.
+# Replace the example usernames. Put credentials in ~/.config/fastfetch/.env.
+[github]
+username = "octocat"
+format = " {repos}   {prs}   {stars}   {followers}"
+color = "green"
+cache = "1h"
+
+[leetcode]
+username = "neal_wu"
+format = "Easy {easy} • Medium {medium} • Hard {hard}"
+
+[anilist]
+username = "AniList"
+format = "{anime_count} Anime • {watch_hours}h"
+
+[chess]
+username = "hikaru"
+icons = ["Rapid", "Blitz", "Bullet", "Daily"]
+
+[listenbrainz]
+username = "rob"
+format = "{now_playing}"

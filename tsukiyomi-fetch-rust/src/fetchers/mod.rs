@@ -20,9 +20,9 @@ mod steam;
 mod twitter;
 mod wakatime;
 
-use crate::config::Profile;
 use crate::{
     cache::{Cache, Mode, Origin, Snapshot},
+    config::Profile,
     error::{FetchError, Result},
 };
 use futures_util::future::LocalBoxFuture;
@@ -89,8 +89,8 @@ pub static PROVIDERS: &[Provider] = &[
         load => ["total_games","total_hours"], level => ["level"],recent => ["recent_games","top_recent_game"]),
     provider!(twitter, "Twitter", "username", &["TWITTER"], &[""],
         6*HOUR,["followers"],load => ["followers"]),
-    provider!(chess, "Chess.com", "username", &[], &["♔","♞","♟"],
-        6*HOUR,["rapid","blitz","bullet"],
+    provider!(chess, "Chess.com", "username", &[], &["♔","♞","♟","♜"],
+        6*HOUR,["rapid","blitz","bullet","daily"],
         load => ["rapid","rapid_best","blitz","blitz_best","bullet","bullet_best","daily","daily_best"]),
     provider!(stackoverflow, "Stack Overflow", "numeric user ID", &[], &["★","✓","◆"],
         6*HOUR,["reputation","answers","badges"],
@@ -136,6 +136,7 @@ pub struct Report {
     pub notes: Vec<String>,
     pub errors: Vec<String>,
     pub cached: bool,
+    pub live: bool,
     pub stale: bool,
 }
 
@@ -168,7 +169,7 @@ impl Provider {
         let ttl = profile.ttl(self)?;
         let mut report = Report::default();
         for source in self.sources {
-            if !metrics.is_empty() && !metrics.iter().any(|name| source.metrics.contains(name)) {
+            if !metrics.iter().any(|name| source.metrics.contains(name)) {
                 continue;
             }
             let resource = source.metrics[0];
@@ -181,11 +182,22 @@ impl Provider {
             let cache = Cache::new(self.id, resource, lifetime)?;
             match cache.fetch(user, mode, || (source.load)(user)).await {
                 Ok(result) => {
+                    report.live |= result.origin == Origin::Live;
                     report.cached |= result.origin != Origin::Live;
                     report.stale |= result.origin == Origin::Stale;
                     report.notes.extend(result.data.note);
                     report.notes.extend(result.warning);
-                    report.values.extend(result.data.values);
+                    report.values.extend(
+                        result
+                            .data
+                            .values
+                            .into_iter()
+                            .filter(|(key, _)| {
+                                source.metrics.contains(&key.as_str())
+                                    && metrics.contains(&key.as_str())
+                            })
+                            .map(|(key, value)| (key, crate::cache::clean(&value))),
+                    );
                 }
                 Err(err @ FetchError::Config { .. }) => {
                     // Multiple endpoints can require the very same credential.

@@ -116,67 +116,67 @@
             "type": "command",
             "key": "    Discord    ",
             "keyColor": "green",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper discord --color green);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper discord --color green"
         },
         {
             "type": "command",
             "key": "    Anilist    ",
             "keyColor": "yellow",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper anilist --color yellow);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper anilist --color yellow"
         },
         {
             "type": "command",
             "key": "    MyAnimeList",
             "keyColor": "cyan",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper myanimelist --color cyan);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper myanimelist --color cyan"
         },
         {
             "type": "command",
             "key": "  󰄨  Simkl      ",
             "keyColor": "red",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper simkl --color red);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper simkl --color red"
         },
         {
             "type": "command",
             "key": "    Instagram  ",
             "keyColor": "magenta",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper instagram --color magenta);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper instagram --color magenta"
         },
         {
             "type": "command",
             "key": "    Reddit     ",
             "keyColor": "blue",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper reddit --color blue);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper reddit --color blue"
         },
         {
             "type": "command",
             "key": "    Twitter    ",
             "keyColor": "yellow",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper twitter --color yellow);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper twitter --color yellow"
         },
         {
             "type": "command",
             "key": "  󰊤  Github     ",
             "keyColor": "green",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper github --color green);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper github --color green"
         },
         {
             "type": "command",
             "key": "  󰄨  CodeForces ",
             "keyColor": "blue",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper codeforces --color blue);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper codeforces --color blue"
         },
         {
             "type": "command",
             "key": "  󰭼  Codechef   ",
             "keyColor": "cyan",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper codechef --color cyan);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper codechef --color cyan"
         },
         {
             "type": "command",
             "key": "    LeetCode   ",
             "keyColor": "magenta",
-            "text": "a=$(/home/$USER/.config/fastfetch/tsukiyomi-fetch wrapper leetcode --color magenta);echo -e $a"
+            "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper leetcode --color magenta"
         },
         {
             "type": "custom",

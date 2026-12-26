@@ -1,86 +1,44 @@
 # tsukiyomi-fetch
 
-`tsukiyomi-fetch` is a performance-optimized Rust-powered stats fetcher with per-provider caching and HTTP retries.
-It is designed to integrate seamlessly with [Fastfetch](https://github.com/fastfetch-cli/fastfetch), providing wrappers for fetching and formatting platform statistics with minimal latency.
+A Rust CLI for profile statistics in Fastfetch, Waybar, and shell scripts. See the [user guide](https://github.com/Thunder-Blaze/Tsukiyomi-Fetch#configuration) for profile examples, credentials, outputs, and migration.
 
----
+## Run from this directory
 
-## Features
+Use Rust 1.89 or newer and the platform dependencies for reqwest's native TLS backend.
 
-- Rust-powered backend for blazing fast execution  
-- Atomic snapshots, offline reads, and provider diagnostics
-- Timeouts and retries for transient HTTP errors
-- Wrapper commands for easy usage  
-- Customizable output formatting (icon colors, glyphs, etc.)  
-- Supports multiple platforms out of the box
-
----
-
-## Installation
-
-Add to your Cargo project:
-
-```bash
-cargo add tsukiyomi-fetch
+```sh
+cargo run --locked -- --setup
+cargo run --locked -- --list
+cargo run --locked -- github --format '{username} • {stars} stars'
+cargo run --locked -- fetch github leetcode --json
+cargo run --locked -- all --offline --plain
+cargo run --locked -- doctor
 ```
 
-Or install globally:
+Install this checkout as a CLI with `cargo install --locked --path .`.
 
-```bash
-cargo install tsukiyomi-fetch
+## Adding a provider
+
+1. Add a module in `src/fetchers`. Write an async loader taking `&str` and returning `Result<Snapshot>`. Keep response parsing separate so a small fixture can exercise it offline.
+2. Register the provider in `src/fetchers/mod.rs` with its CLI name, label, username prompt, required environment variables, icons, default lifetime in seconds, and summary fields. Each loader owns a disjoint group of metrics. Its first metric names the cache file.
+3. Use `http` for shared requests and `config::required_token` for required credentials. Build a `Snapshot` with the available values. Omit absent fields and use a note to identify a fallback.
+4. Confirm the metric types in `src/output/json.rs`. A text field that can look numeric needs to retain its string type. Add parser fixtures and update the provider table in the main README.
+
+The registry supplies the CLI catalog, setup prompts, template validation, and source selection. `main.rs` validates requests before scheduling up to four providers. `cache.rs` handles locking, atomic writes, expiry, fallback, and rate-limit cooldowns. `src/output` handles terminal, template, JSON, and Waybar rendering.
+
+## Verify changes
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked
 ```
 
----
+Tests use fixtures, loopback HTTP, and temporary homes. They require no external accounts. From the repository root, `bash tests/install.sh` builds a release and tests setup, backups, migration, and removal in a disposable directory under the Cargo target directory.
 
-## Usage
-
-Run `tsukiyomi-fetch --setup` to edit TOML profiles. A legacy `.conf` is supported until you run `tsukiyomi-fetch migrate`. Run `tsukiyomi-fetch --list` to see all metrics or `tsukiyomi-fetch doctor` for live diagnostics.
-
-```bash
-tsukiyomi-fetch all
-tsukiyomi-fetch fetch github leetcode
-tsukiyomi-fetch refresh --all
-tsukiyomi-fetch all --offline
-```
-
-### Wrapper Commands
-
-Wrappers provide ready-to-use commands for fetching and formatting stats from supported platforms.
-
-```bash
-~/.config/fastfetch/tsukiyomi-fetch wrapper github
-# Fetches and displays all GitHub stats
-```
-
-### Customization
-
-You can customize wrapper output with flags:
-
-```bash
-# Change icon color (matches Fastfetch keycolor "green")
-~/.config/fastfetch/tsukiyomi-fetch wrapper github --color green  
-
-# Override default glyphs/icons
-~/.config/fastfetch/tsukiyomi-fetch wrapper github --icons a --icons b  
-```
-
----
-
-## Supported Platforms
-
-- GitHub  
-- Discord  
-- Codeforces  
-- CodeChef  
-- LeetCode, AtCoder, Stack Overflow, Chess.com, and Monkeytype
-- AniList, MyAnimeList, and Simkl
-- Instagram, Reddit, Steam, and X (Twitter)
-- Last.fm, ListenBrainz, Spotify, and WakaTime
-
-See the [configuration guide](https://github.com/Thunder-Blaze/Tsukiyomi-Fetch#configuration-file) for credentials and supported metrics.
-
----
+For a live check, point `TSUKIYOMI_HOME` at an absolute test directory, set up a public username, and run `tsukiyomi-fetch doctor <platform>`. Use `--offline` afterward to check the saved response.
 
 ## License
 
-This project is licensed under the MIT License.
+MIT.

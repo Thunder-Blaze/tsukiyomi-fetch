@@ -2,23 +2,30 @@ name: Rust
 
 on:
   push:
-    branches: [ "critical" ]
+    branches: [critical]
   pull_request:
-    branches: [ "critical" ]
+    branches: [critical]
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        working-directory: tsukiyomi-fetch-rust
     steps:
-    - uses: actions/checkout@v4
-    - name: Build
-      run: cargo build --verbose
-      working-directory: tsukiyomi-fetch-rust
-    - name: Run tests
-      run: cargo test --verbose
-      working-directory: tsukiyomi-fetch-rust
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run offline tests
+        run: cargo test --locked
+      - name: Build release and test installation in an isolated home
+        working-directory: .
+        run: bash tests/install.sh

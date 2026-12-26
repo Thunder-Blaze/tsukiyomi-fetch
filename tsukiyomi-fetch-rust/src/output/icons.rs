@@ -18,10 +18,9 @@ pub fn color_code(name: &str) -> Option<&'static str> {
 pub fn render(
     p: &Provider,
     values: &BTreeMap<String, String>,
-    color: &str,
+    color: Option<&str>,
     icons: &[String],
 ) -> String {
-    let color_code = color_code(color).unwrap_or("36");
     let platform_defaults = p.icons;
     let icon = |i: usize| {
         let glyph = icons
@@ -29,7 +28,10 @@ pub fn render(
             .map(String::as_str)
             .or_else(|| platform_defaults.get(i).copied())
             .unwrap_or_default();
-        format!("\x1b[0;{color_code}m{glyph}\x1b[0m")
+        match color.and_then(color_code) {
+            Some(code) => format!("\x1b[0;{code}m{glyph}\x1b[0m"),
+            None => glyph.to_owned(),
+        }
     };
 
     if matches!(p.id, "codeforces" | "codechef") {

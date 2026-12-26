@@ -1,0 +1,14 @@
+{
+  "modules": [
+    {
+      "type": "command",
+      "key": "GitHub",
+      "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper github --color green"
+    },
+    {
+      "type": "command",
+      "key": "LeetCode",
+      "text": "\"$HOME/.config/fastfetch/tsukiyomi-fetch\" wrapper leetcode --format 'Solved {solved}'"
+    }
+  ]
+}

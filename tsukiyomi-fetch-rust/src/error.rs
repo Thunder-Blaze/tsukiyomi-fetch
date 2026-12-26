@@ -1,27 +1,4 @@
-//! # Error Handling Module
-//!
-//! This module defines comprehensive error types for Tsukiyomi-Fetch using the `thiserror` crate.
-//! It provides structured error handling for all operations including network requests,
-//! configuration management, caching, API interactions, and data parsing.
-//!
-//! ## Error Categories
-//!
-//! - **Configuration errors**: Issues with reading/writing config files
-//! - **Network errors**: HTTP request failures, timeouts, connectivity issues
-//! - **Cache errors**: Problems with cache file operations
-//! - **API errors**: Platform-specific API response errors
-//! - **Authentication errors**: Token and API key validation failures
-//! - **Parsing errors**: JSON deserialization and data format issues
-//! - **Platform errors**: Unknown or unsupported platform requests
-//!
-//! ## Design Philosophy
-//!
-//! The error system is designed to provide:
-//! - **Clear error messages**: Descriptive error text for debugging
-//! - **Platform context**: Which platform caused the error when applicable
-//! - **Automatic conversion**: From standard library and third-party errors
-//! - **Convenient constructors**: Helper methods for common error patterns
-
+//! Errors shared by the HTTP client, cache, configuration and providers.
 use thiserror::Error;
 
 /// Comprehensive error type for all Tsukiyomi-Fetch operations

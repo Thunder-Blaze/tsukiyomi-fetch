@@ -24,6 +24,7 @@ pub struct Profile {
     pub username: String,
     pub cache: Option<String>,
     pub color: Option<String>,
+    pub format: Option<String>,
     #[serde(default)]
     pub icons: Vec<String>,
 }
@@ -60,11 +61,12 @@ fn parse_ttl(raw: &str) -> Option<u64> {
 }
 
 pub fn home_dir() -> Result<PathBuf> {
-    std::env::var_os("TSUKIYOMI_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(dirs::home_dir)
-        .ok_or_else(|| FetchError::config("Could not determine home directory"))
+    if let Some(path) = std::env::var_os("TSUKIYOMI_HOME") {
+        return Some(PathBuf::from(path))
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| FetchError::config("TSUKIYOMI_HOME must be an absolute path"));
+    }
+    dirs::home_dir().ok_or_else(|| FetchError::config("Could not determine home directory"))
 }
 
 fn directory() -> Result<PathBuf> {
@@ -106,8 +108,18 @@ impl Config {
                 )));
             }
             profile.ttl(provider)?;
+            if profile.username.chars().any(char::is_control)
+                || profile
+                    .icons
+                    .iter()
+                    .any(|icon| icon.chars().any(char::is_control))
+            {
+                return Err(FetchError::config(format!(
+                    "Control character in {id} profile"
+                )));
+            }
             if let Some(color) = &profile.color
-                && crate::wrapper::color_code(color).is_none()
+                && crate::output::icons::color_code(color).is_none()
             {
                 return Err(FetchError::config(format!("Invalid color for {id}")));
             }
@@ -122,6 +134,7 @@ impl Config {
             if let Some((key, user)) = line.split_once('=')
                 && let Ok(provider) = fetchers::find(key.trim())
                 && !user.trim().is_empty()
+                && !user.trim().chars().any(char::is_control)
             {
                 config.profiles.insert(
                     provider.id.into(),

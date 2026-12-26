@@ -1,29 +1,5 @@
-//! # AniList Statistics Fetcher
-//!
-//! This module handles fetching user statistics from the AniList API.
-//! AniList is a social networking and cataloguing platform for anime and manga.
-//! It uses GraphQL for its API, requiring more complex query structures.
-//!
-//! ## Supported Parameters
-//!
-//! - `anime_count`: Total anime entries in the user's list
-//! - `manga_count`: Total manga entries in the user's list
-//! - `episodes`: Total episodes watched across all anime
-//! - `chapters`: Total chapters read across all manga
-//!
-//! ## Configuration
-//!
-//! Requires an AniList username to be set in the configuration file.
-//! The AniList API is public and doesn't require authentication for basic
-//! user statistics.
-//!
-//! ## API Details
-//!
-//! Uses the AniList GraphQL API: `https://graphql.anilist.co`
-//! Queries user statistics including media list counts and consumption totals.
-
-use crate::cache::Snapshot;
-use crate::{config, error::Result, http};
+//! AniList GraphQL statistics and the most frequent anime genre.
+use crate::{cache::Snapshot, config, error::Result, http};
 use serde::Deserialize;
 
 /// AniList GraphQL response wrapper
@@ -88,7 +64,11 @@ pub async fn load(user: &str) -> Result<Snapshot> {
         config::token("ANILIST").as_deref(),
     )
     .await?;
-    let response: AniListResponse = serde_json::from_str(&body)?;
+    parse(&body)
+}
+
+fn parse(body: &str) -> Result<Snapshot> {
+    let response: AniListResponse = serde_json::from_str(body)?;
     let stats = response.data.user.statistics;
     let mut values = vec![
         ("anime_count", stats.anime.count.to_string()),
@@ -106,4 +86,19 @@ pub async fn load(user: &str) -> Result<Snapshot> {
         values.push(("favorite_genre", genre));
     }
     Ok(Snapshot::new(values))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn keeps_zero_counts_and_omits_missing_genres() {
+        let data=super::parse(r#"{"data":{"User":{"statistics":{
+            "anime":{"count":1,"episodesWatched":4,"minutesWatched":119,"meanScore":81.3,"genres":[]},
+            "manga":{"count":0,"chaptersRead":0,"meanScore":0}
+        }}}}"#).unwrap();
+        assert_eq!(data.values["watch_hours"], "1");
+        assert_eq!(data.values["manga_count"], "0");
+        assert!(!data.values.contains_key("favorite_genre"));
+        assert!(super::parse(r#"{"data":{"User":null}}"#).is_err());
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "tsukiyomi-fetch"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 description = "A performance-optimized Rust-powered stats fetcher with HTTP retries, per-provider caching, and customizable Fastfetch wrappers for platforms like GitHub, Discord, Codeforces, LeetCode, and more."

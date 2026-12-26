@@ -1,32 +1,5 @@
-//! # GitHub Statistics Fetcher
-//!
-//! This module handles fetching user statistics from the GitHub API.
-//! It retrieves various metrics including repository counts, follower/following counts,
-//! total stars received, and pull request counts.
-//!
-//! ## Supported Parameters
-//!
-//! - `repos`: Number of public repositories
-//! - `followers`: Number of followers
-//! - `following`: Number of users being followed
-//! - `stars`: Total stars received across all repositories
-//! - `forks`: Total forks received across all repositories
-//! - `prs`: Number of pull requests created by the user
-//!
-//! ## Configuration
-//!
-//! Requires a GitHub username to be set in the configuration file.
-//! The GitHub API has rate limits for unauthenticated requests,
-//! but basic user information is typically available without authentication.
-//!
-//! ## API Endpoints
-//!
-//! - User profile: `https://api.github.com/users/{username}`
-//! - Star count: `https://api.github.com/users/{username}/repos`
-//! - Pull requests: `https://api.github.com/search/issues?q=author:{username}+type:pr`
-
-use crate::cache::Snapshot;
-use crate::{error::Result, http};
+//! GitHub public repositories, followers and authored issues and pull requests.
+use crate::{cache::Snapshot, error::Result, http};
 use serde::Deserialize;
 
 /// GitHub user profile response structure

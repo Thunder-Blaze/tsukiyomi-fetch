@@ -33,7 +33,19 @@ pub struct Cli {
     /// Select every configured profile with refresh or fetch
     #[arg(long)]
     pub all: bool,
-    /// Override icon color
+    /// Print typed statistics as JSON (an array for batch commands)
+    #[arg(long, group = "output", conflicts_with = "format")]
+    pub json: bool,
+    /// Print text without automatic icons or colors
+    #[arg(long, group = "output")]
+    pub plain: bool,
+    /// Print a single JSON object for a Waybar custom module
+    #[arg(long, group = "output", conflicts_with = "list")]
+    pub waybar: bool,
+    /// Render a summary with fields such as "{username} {stars} stars"
+    #[arg(long, value_name = "TEMPLATE", conflicts_with = "list")]
+    pub format: Option<String>,
+    /// Override icon or template color
     #[arg(long, value_name = "NAME")]
     pub color: Option<String>,
     /// Override successive icons
@@ -154,10 +166,23 @@ impl Cli {
         if providers.is_empty() {
             return Err(FetchError::config("No profiles configured. Run --setup"));
         }
+        if self.icons.iter().any(|s| s.chars().any(char::is_control)) {
+            return Err(FetchError::config("Control character in icon"));
+        }
         if let Some(name) = &self.color
-            && crate::wrapper::color_code(name).is_none()
+            && crate::output::icons::color_code(name).is_none()
         {
             return Err(FetchError::config(format!("Unknown color {name}")));
+        }
+        if self.format.is_some()
+            && !matches!(action, Action::Wrapper | Action::Summary | Action::Batch)
+        {
+            return Err(FetchError::config(
+                "--format requires a summary, wrapper or batch request",
+            ));
+        }
+        if self.waybar && matches!(action, Action::Doctor | Action::Refresh) {
+            return Err(FetchError::config("--waybar requires profile data"));
         }
         let live = self.refresh || matches!(action, Action::Doctor | Action::Refresh);
         if live && self.offline {

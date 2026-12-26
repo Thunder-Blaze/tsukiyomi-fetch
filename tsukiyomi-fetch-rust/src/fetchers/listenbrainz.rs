@@ -13,6 +13,7 @@ struct Count {
 }
 #[derive(Deserialize)]
 struct Playing {
+    playing_now: Option<bool>,
     listens: Vec<Listen>,
 }
 #[derive(Deserialize)]
@@ -28,6 +29,9 @@ struct Metadata {
 
 fn current(body: &str) -> Result<Snapshot> {
     let data: Response<Playing> = serde_json::from_str(body)?;
+    if data.payload.playing_now == Some(false) {
+        return Ok(playback::idle("Not playing"));
+    }
     // The service can send playing_now=true with an empty listens array.
     let Some(listen) = data.payload.listens.into_iter().next() else {
         return Ok(playback::idle("Not playing"));
@@ -69,6 +73,12 @@ mod tests {
         assert_eq!(data.values["now_playing"], "Not playing");
         assert!(!data.values.contains_key("track"));
     }
+    #[test]
+    fn an_explicit_idle_flag_takes_precedence_over_track_metadata() {
+        let data = current(r#"{"payload":{"playing_now":false,"listens":[{"track_metadata":{"artist_name":"Artist","track_name":"Last track"}}]}}"#).unwrap();
+        assert_eq!(data.values["status"], "Not playing");
+    }
+
     #[test]
     fn preserves_multilingual_track_names_on_one_line() {
         let data=current(r#"{"payload":{"listens":[{"track_metadata":{"artist_name":"星","track_name":"One\nTwo","release_name":"EP"}}]}}"#).unwrap();

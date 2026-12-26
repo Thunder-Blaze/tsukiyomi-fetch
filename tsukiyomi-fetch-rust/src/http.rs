@@ -53,13 +53,14 @@ async fn send(req: RequestBuilder) -> Result<String> {
     let quota_exhausted =
         response.status() == StatusCode::FORBIDDEN && header("x-ratelimit-remaining") == Some(0);
     if quota_exhausted || response.status() == StatusCode::TOO_MANY_REQUESTS {
+        let now = chrono::Utc::now().timestamp() as u64;
         let seconds = header("retry-after")
             .or_else(|| {
-                Some(
-                    header("x-ratelimit-reset")?
-                        .saturating_sub(chrono::Utc::now().timestamp() as u64),
-                )
+                let date = headers.get("retry-after")?.to_str().ok()?;
+                let until = chrono::DateTime::parse_from_rfc2822(date).ok()?.timestamp();
+                Some((until.max(0) as u64).saturating_sub(now))
             })
+            .or_else(|| Some(header("x-ratelimit-reset")?.saturating_sub(now)))
             .unwrap_or(60)
             .clamp(1, 86_400);
         return Err(FetchError::RateLimited { seconds });
@@ -94,8 +95,82 @@ async fn request(build: impl Fn() -> RequestBuilder, token: Option<&str>) -> Res
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
     #[test]
     fn profile_names_are_one_url_component() {
         assert_eq!(super::encode("foo-bar_1&a/b#"), "foo-bar_1%26a%2Fb%23");
+    }
+
+    // Exercise the same request and error paths as a provider without a remote API.
+    fn fixture(replies: Vec<String>) -> (Client, String) {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}/stats?key=private-value",
+            server.local_addr().unwrap()
+        );
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (mut conn, _) = server.accept().unwrap();
+                conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                for line in BufReader::new(&conn).lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                write!(
+                    conn,
+                    "HTTP/1.1 {reply}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                )
+                .unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(4))
+            .build()
+            .unwrap();
+        (client, url)
+    }
+
+    #[tokio::test]
+    async fn retries_transient_status_and_redacts_credentials() {
+        let (client, url) = fixture(vec![
+            "503 Unavailable".into(),
+            "200 OK".into(),
+            "401 Unauthorized".into(),
+        ]);
+        let build = || client.get(&url);
+        assert_eq!(request(build, None).await.unwrap(), "ok");
+        let err = request(build, None).await.unwrap_err();
+        assert!(!err.to_string().contains("private-value"));
+        assert!(
+            matches!(err, FetchError::Network(e) if e.status()==Some(StatusCode::UNAUTHORIZED) && e.url().is_none())
+        );
+    }
+
+    #[tokio::test]
+    async fn respects_both_retry_after_forms_and_github_quota() {
+        let later = chrono::Utc::now() + chrono::Duration::minutes(10);
+        let (client, url) = fixture(vec![
+            "429 Slow Down\r\nRetry-After: 17".into(),
+            format!(
+                "429 Slow Down\r\nRetry-After: {}",
+                later.format("%a, %d %b %Y %T GMT")
+            ),
+            format!(
+                "403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: {}",
+                later.timestamp()
+            ),
+        ]);
+        for expected in [17..=17, 570..=600, 570..=600] {
+            let result = request(|| client.get(&url), None).await;
+            assert!(
+                matches!(result, Err(FetchError::RateLimited { seconds }) if expected.contains(&seconds)),
+                "{result:?}"
+            );
+        }
     }
 }

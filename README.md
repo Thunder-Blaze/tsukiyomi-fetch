@@ -1,5 +1,5 @@
 <div align="center">
-  
+
 # ⚡ Tsukiyomi Fetch
 
 *A personalized Fastfetch configuration with dynamic online statistics*
@@ -14,183 +14,141 @@ Custom configuration and statistics script for [Fastfetch](https://github.com/fa
 
 </div>
 
----
+Tsukiyomi Fetch reads statistics from **20 services** and displays them in the terminal, [Fastfetch](https://github.com/fastfetch-cli/fastfetch), or [Waybar](https://github.com/Alexays/Waybar). Use the same profiles for an individual metric, a template, a batch of profiles, or structured JSON.
 
-## What is Tsukiyomi Fetch?
+See the [release notes](CHANGELOG.md) for changes through v0.3.0 and the [Rust development guide](tsukiyomi-fetch-rust/README.md) for the provider architecture.
 
-Tsukiyomi Fetch transforms your terminal into a beautiful and informative dashboard that displays:
+## Installation
 
-- **Visual Appeal**: an optional pack of 50+ anime images with clean, minimal layouts
-- **Live Statistics**: Real-time stats from your favorite coding and social platforms
-- **Performance**: Rust-powered backend with per-provider caching
-- **Customization**: Easy configuration and modular design
-- **Simplicity**: One-command installation and setup
+### Fastfetch on Linux
 
-## Features
-
-- **Beautiful Interface**: Minimal and clean Fastfetch configuration with an optional pack of 50+ anime images
-- **Multi-Platform Stats**: Statistics from 20 platforms
-- **Performance Optimized**: 
-  - Rust-powered backend for blazing fast execution
-  - Atomic cache files with provider-specific lifetimes
-  - HTTP client with timeouts and retries for transient errors
-- **Easy Setup**: 
-  - One-command installation script
-  - Automated configuration management
-  - Cross-platform compatibility (Linux focus)
-- **Modular Design**: 
-  - Add/remove platforms easily
-  - Customizable display formats
-  - Extensible architecture
-
----
-
-## Project Structure
-
-```
-Tsukiyomi-Fetch/
-├── assets/                     # Preview images and documentation media
-│   ├── Preview1.webp             # Red theme preview
-│   ├── Preview2.webp             # Green theme preview
-│   └── Preview3.webp             # Main preview image
-├── fastfetch/                  # Core Fastfetch configuration
-│   ├── pngs/                     # One bundled image, with optional extras from the installer
-│   ├── config.jsonc              # Primary Fastfetch configuration
-│   ├── config2.jsonc             # Alternative configuration
-│   └── tsukiyomi-fetch           # Compiled Rust binary
-├── tsukiyomi-fetch-rust/       # Rust implementation (current)
-│   ├── Cargo.toml                # Rust dependencies and metadata
-│   ├── Cargo.lock                # Locked dependency versions
-│   └── src/                      # Source code
-│       ├── fetchers/               # Platform-specific API fetchers
-│       │   ├── mod.rs                # Shared metric validation and caching
-│       │   ├── anilist.rs            # AniList API integration
-│       │   ├── codechef.rs           # CodeChef statistics
-│       │   ├── codeforces.rs         # Codeforces rating system
-│       │   ├── discord.rs            # Discord online status
-│       │   ├── instagram.rs          # Instagram follower data
-│       │   ├── github.rs             # GitHub profile stats
-│       │   ├── leetcode.rs           # LeetCode ranking and contest rating
-│       │   ├── myanimelist.rs        # MyAnimeList integration
-│       │   ├── reddit.rs             # Reddit Karma
-│       │   ├── simkl.rs              # Simkl watch time statistics
-│       │   ├── steam.rs              # Game library and playtime
-│       │   └── twitter.rs            # Twitter followers
-│       ├── cli.rs                  # Command parsing and selection
-│       ├── config.rs               # TOML profiles and migration
-│       ├── cache.rs                # Intelligent caching system
-│       ├── http.rs                 # HTTP client and utilities
-│       ├── error.rs                # Error handling and types
-│       ├── wrapper.rs              # Output formatting utilities
-│       └── main.rs                 # Application entry point
-├── tsukiyomi-fetch-bash/       # Legacy Bash implementation (deprecated)
-│   ├── fastfetch-scripts.sh      # Core statistics fetcher
-│   └── fastfetch-wrapper.sh      # Bash wrapper utilities
-├── installer.sh                # Automated installation script
-├── uninstaller.sh              # Clean removal script
-└── README.md                   # This comprehensive guide
-```
-
-### Key Components
-
-| Component | Language | Status | Purpose |
-|-----------|----------|--------|---------|
-| **tsukiyomi-fetch** | Rust | Active | High-performance statistics fetcher with caching |
-| **fastfetch config** | Plain Text | Active | Beautiful terminal display configuration |
-| **Bash scripts** | Bash | Deprecated | Legacy implementation (not recommended) |
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-- ***`Fastfetch`***
-
-Note - `Curl` and `jq` are required for older bash scripts, but the Rust implementation uses its own HTTP client.
-
-### Installation
-
-The installer copies the bundled Linux executable, which predates the recent scraper fixes. To use the current version, complete either installation option below, then build from source as shown under **Use the current Rust version**.
-
-**Option 1: Automated Installation (Recommended)**
+Install Fastfetch, Git, Bash, and Rust 1.89 or newer with Cargo. The default Linux TLS backend also needs pkg-config and the OpenSSL development headers. A Nerd Font provides the default icons.
 
 ```bash
-# Clone and install in one go
-git clone https://github.com/Thunder-Blaze/Tsukiyomi-Fetch /tmp/fastfetch --depth 1
-cd /tmp/fastfetch
-chmod +x ./installer.sh
-./installer.sh
-```
-
-**Option 2: Manual Installation**
-
-```bash
-# Clone the repository
-git clone https://github.com/Thunder-Blaze/Tsukiyomi-Fetch /tmp/Tsukiyomi-Fetch --depth 1
-
-# Copy configuration files
-cp -r /tmp/Tsukiyomi-Fetch/fastfetch/* ~/.config/fastfetch/
-
-# Make scripts executable
-chmod +x ~/.config/fastfetch/tsukiyomi-fetch
-
-# Setup the config file
-~/.config/fastfetch/tsukiyomi-fetch --setup
-```
-
-### Use the current Rust version
-
-From the repository root on Linux, with Rust 1.89 or newer installed, run
-
-```bash
-cargo build --release --locked --manifest-path tsukiyomi-fetch-rust/Cargo.toml
-install -m 755 tsukiyomi-fetch-rust/target/release/tsukiyomi-fetch ~/.config/fastfetch/tsukiyomi-fetch
-~/.config/fastfetch/tsukiyomi-fetch --version
-```
-
-### First Run
-
-After installation, simply run:
-
-```bash
+git clone --depth 1 https://github.com/Thunder-Blaze/Tsukiyomi-Fetch.git
+cd Tsukiyomi-Fetch
+bash installer.sh
+"$HOME/.config/fastfetch/tsukiyomi-fetch" --version
 fastfetch
 ```
 
----
+The installer compiles the locked release, backs up the existing files it manages in `~/.config/fastfetch/backup.*`, installs both layouts and one image, then runs interactive setup. Extra images are optional. Decline the download to use the bundled image. The checked-in Linux executable is an older version. Only `bash installer.sh --bundled` selects it.
 
-## 🔧 Configuration & Usage
+The commands below assume the executable is on your `PATH`. For the Linux installer, add the following line to your shell profile or use the full path.
 
-### Configuration File
+```bash
+export PATH="$HOME/.config/fastfetch:$PATH"
+```
 
-Run `tsukiyomi-fetch --version` to check which binary is installed. For an isolated Rust configuration and cache, export `TSUKIYOMI_HOME` with an absolute directory path. The CLI will use that directory in place of your home directory for the paths below.
+### CLI only, including Windows
 
-Run `tsukiyomi-fetch --setup` to create or update `~/.config/fastfetch/tsukiyomi-fetch.toml`. Legacy `tsukiyomi-fetch.conf` profiles still work when there is no TOML file. Run `tsukiyomi-fetch migrate` to copy recognized profiles into a new TOML file. Migration leaves the original intact and refuses to overwrite an existing TOML file.
+From the repository root, use Cargo to install the current checkout into its normal binary directory. This leaves your Fastfetch layouts untouched.
+
+```sh
+cargo install --locked --path tsukiyomi-fetch-rust
+tsukiyomi-fetch --setup
+tsukiyomi-fetch --list
+tsukiyomi-fetch doctor
+```
+
+### Upgrading or removing
+
+If you already have a `tsukiyomi-fetch.conf` file, `tsukiyomi-fetch migrate` copies recognized profiles to TOML and leaves the old file in place. It refuses to replace an existing TOML file. Interactive setup also imports legacy profiles on first use.
+
+For the Linux installer, run `bash uninstaller.sh` to remove the executable. Add `--purge` to remove profiles and the application's cache as well. Both preserve `.env`, backups, layouts, and images. Remove the command modules from your Fastfetch configuration if you no longer use them. For a Cargo installation, run `cargo uninstall tsukiyomi-fetch`.
+
+## Configuration
+
+The Rust CLI reads `~/.config/fastfetch/tsukiyomi-fetch.toml` and falls back to `tsukiyomi-fetch.conf` when TOML is absent. Use lowercase section names and quote numeric IDs. Only sections with a username are active. Press Enter at a setup prompt to keep its current setting.
 
 ```toml
 [github]
 username = "octocat"
-cache = "1h"
+format = " {repos}   {prs}   {stars}   {followers}"
 color = "green"
-icons = ["repos", "PRs", "stars", "followers"]
+cache = "1h"
 
 [leetcode]
 username = "neal_wu"
-cache = "6h"
+format = "Easy {easy} • Medium {medium} • Hard {hard}"
 ```
 
-Use lowercase provider names and quote usernames, including numeric IDs. The optional `cache` field takes a whole number followed by `s`, `m`, `h`, or `d`. Set `cache = "0s"` to require a live request on normal reads.
+Copy selected sections from [the example profiles](examples/profiles.toml) and replace the usernames. For an isolated configuration and cache, set `TSUKIYOMI_HOME` to an absolute directory. The paths above and below will be relative to that directory.
 
-### Batch commands
+### Commands
 
 ```bash
 tsukiyomi-fetch --list
-tsukiyomi-fetch all
-tsukiyomi-fetch fetch github leetcode
-tsukiyomi-fetch refresh --all
+tsukiyomi-fetch github stars
+tsukiyomi-fetch github --format '{username} has {stars} stars'
+tsukiyomi-fetch wrapper github --color green
+tsukiyomi-fetch leetcode --plain
+tsukiyomi-fetch fetch github leetcode chess --json
 tsukiyomi-fetch all --offline
+tsukiyomi-fetch github --refresh
+tsukiyomi-fetch refresh --all
+tsukiyomi-fetch doctor instagram
 ```
 
-Batch requests run up to four providers concurrently. Output follows the requested order and includes successful results even when another provider fails. Refresh checks every endpoint for the selected profiles and respects rate-limit cooldowns.
+- A single metric prints its value. A platform on its own uses the template or default summary. `wrapper` keeps unavailable profiles quiet for Fastfetch.
+- `fetch` runs up to four providers at once, removes duplicates, and keeps the requested order. `all` uses configured profiles in catalog order. Successful rows are retained on partial failure.
+- `--format` takes precedence over the profile template. Use `{platform}`, `{username}`, and any metric listed by `--list`. Only the needed endpoints are requested. Use `{{` and `}}` for literal braces. Missing optional values appear as `—`. Unknown fields fail before fetching.
+- `--plain` removes automatic colors and icons. Default summaries use `key=value` pairs. Characters you put in a template are preserved.
+- Without a template, set `icons = ["Repos", "PRs", "Stars", "Followers"]` or repeat `--icon` to change glyphs. `--color` selects black, red, green, yellow, blue, magenta, cyan, or white. Color applies to the icons or the whole template.
+
+### JSON
+
+Use `--json` for all published statistics, independently of the profile template. Add a metric to limit the response to one field. For example, `tsukiyomi-fetch github stars --json` can return
+
+```json
+{"platform":"github","username":"octocat","stats":{"stars":42},"cached":true,"stale":false,"status":"ok","notes":[],"errors":[]}
+```
+
+A single profile yields an object. `fetch`, `all`, `refresh`, and a full `doctor` report return ordered arrays. `--list --json` prints the provider catalog without reading credentials. Counts and scores use numbers when available. Rounded counts such as `1.2M` and textual labels stay strings. Optional fields may be absent. `cached` means all returned data came from disk. `stale` means at least one response expired.
+
+Provider failures are included in `errors` and return a nonzero exit status. Use `status` to distinguish `ok`, `warn`, `stale`, `partial`, `error`, and `skip`. Invalid arguments and configuration errors go to standard error.
+
+### Fastfetch and Waybar
+
+Merge the `modules` in [the Linux example](examples/fastfetch.jsonc) or [the Windows example](examples/fastfetch-windows.jsonc) into your configuration. The Linux example uses the installer path. The Windows example uses `tsukiyomi-fetch.exe` from `PATH`. Two complete Linux layouts are in [fastfetch](fastfetch).
+
+For Waybar, merge [the custom module](examples/waybar.jsonc) into your configuration and add `custom/tsukiyomi` to a module list. To inspect it directly, run
+
+```bash
+tsukiyomi-fetch github --waybar --format '★ {stars}  •  {repos} repos'
+```
+
+`--waybar` emits one line containing `text`, `tooltip`, `class`, and `alt`, even for a batch. Text and tooltips are escaped for Pango. Leave `escape` set to `false` as in the [custom module example](examples/waybar.jsonc). Fetch failures return a valid widget with an `error` or `partial` class and details in the tooltip so the module stays visible. See the [Waybar custom module manual](https://github.com/Alexays/Waybar/blob/master/man/waybar-custom.5.scd).
+
+### Cache and diagnostics
+
+Each API response has its own atomic snapshot under `~/.cache/fastfetch/tsukiyomi/`. Cache entries are checked against the username. Defaults vary by provider and appear in `--list --json`. Override `cache` with a whole number followed by `s`, `m`, `h`, or `d`. Use `"0s"` to disable fresh cache hits.
+
+- `--offline` never makes requests. Expired snapshots are marked stale.
+- `--refresh` fetches the requested data again. `refresh github leetcode` and `refresh --all` update every endpoint for those profiles. Rate-limit cooldowns still apply.
+- `doctor` checks live endpoints and reports timing, fallback notes, and failures. Unconfigured profiles are skipped unless requested explicitly.
+- Normal requests may reuse expired data after a transient failure when the configured lifetime exceeds one minute. Playback is capped at 15 seconds. If you change the account behind `me` or `current`, refresh that provider before using cached results.
+
+## Providers
+
+Run `tsukiyomi-fetch --list` for the complete metric catalog. Add credentials only for the profiles you use.
+
+| Section | Username or ID | Selected statistics |
+| --- | --- | --- |
+| `[github]` | GitHub handle | `repos`, `prs`, `issues`, `stars`, `forks`, `language`, `followers`, `following` |
+| `[codeforces]` | Handle | `rating`, `maxrating`, `rank`, `maxrank` |
+| `[codechef]` | Handle | `rating`, `maxrating`, `stars`, `global_rank`, `country_rank` |
+| `[leetcode]` | Handle | `rank`, `rating`, `easy`, `medium`, `hard`, `solved`, `acceptance`, `top_percent`, `contests` |
+| `[anilist]` | Username | `anime_count`, `episodes`, `watch_hours`, `manga_count`, `chapters`, `favorite_genre` |
+| `[myanimelist]` | Username | `anime_total`, `anime_watching`, `anime_episodes`, `manga_total`, `manga_chapters`, scores and plans |
+| `[simkl]` | Numeric profile ID | `totalhours`, `movies_hours`, `tv_completed`, `anime_hours` |
+| `[instagram]` | Username | `followers`, `following`, `posts`, plus `verified` and `bio` when available |
+| `[reddit]` | Username | `link_karma`, `comment_karma`, `total_karma`, `age_days` |
+| `[steam]` | Numeric Steam ID | `total_games`, `total_hours`, `level`, `recent_games`, `top_recent_game` |
+| `[twitter]` | X handle | `followers` |
+| `[discord]` | Numeric user ID | `status` from the presence bot |
+
+Instagram and MyAnimeList can use public profile pages when the primary endpoint is unavailable. Instagram's public counts can be rounded. A private or restricted profile may yield no data. For Discord, use **Copy User ID**, join the [presence bot's server](https://discord.gg/863bbH2YZ9), and change your status once. `NotFound` means the bot does not track the account.
 
 ### Public coding and game profiles
 
@@ -235,117 +193,6 @@ WAKATIME_API_KEY=your_wakatime_api_key
 - [X user lookup](https://docs.x.com/x-api/users/get-user-by-username) requires a bearer token. Steam requires a [Web API key](https://steamcommunity.com/dev/apikey) and a visible games library.
 - Public AniList statistics work without a token. Leave unused variables unset.
 
-#### 📝 Getting Your Simkl User ID
-- Visit `https://simkl.com/profile`, the URL becomes `simkl.com/XXXXXXX/` where XXXXXXX is your user ID.
-
-#### 📝 Getting Your Steam User ID
-- Visit `https://store.steampowered.com/account/`, you'll see the numeric Steam ID below the heading `<username>'s Account`.
-
-#### 📝 Getting Your Discord User ID and Making Discord Work
-- Open your profile and you'll see a `Copy User ID` button, click that to copy your user ID, put it in --setup when asked.
-- Join the following Server for Discord Online Status Support: [Discord Server](https://discord.gg/863bbH2YZ9)
-- Change your status once for it to start tracking.
-
-#### 📝 Getting Your AniList Token (For Private AniList Profiles)
-- For Quick setup
-  1. Visit `https://anilist.co/api/v2/oauth/authorize?client_id=29217&response_type=token`
-  2. Click "Authorize" to get your token and paste it in .env file in "~/.config/fastfetch/.env"
-- For Extra Privacy Lovers
-  1. Go to [AniList settings](https://anilist.co/settings/developer).
-  2. Click on "Create New Client".
-  3. Use this URL as your client's "Redirect URL":
-  ```
-  https://anilist.co/api/v2/oauth/pin
-  ```
-
-  4. Click "Save"
-  5. Then go to https://anilist.co/api/v2/oauth/authorize?client_id={clientID}&response_type=token, replace the `{clientID}` with the client ID you get. It will ask you to log in and then provide you with the token to use.
-  6. Copy the generated token and use it in your `.env` file or environment variables.
-
-
-### 🧠 Available Commands
-
-The Rust-powered `tsukiyomi-fetch` script supports the following commands:
-
-#### Wrapper Commands (Recommended)
-These commands fetch and format common available stats for a platform:
-
-```bash
-~/.config/fastfetch/tsukiyomi-fetch wrapper github      # All GitHub stats
-
-# Some Available Customizations to Wrappers are
-~/.config/fastfetch/tsukiyomi-fetch wrapper github --color green (change icon color to green color corresponding to the green keycolor in fastfetch config)
-~/.config/fastfetch/tsukiyomi-fetch wrapper github --icons a --icons b (change default icon glyphs [1st one becomes a, 2nd one becomes b])
-```
-
-#### Individual Stat Commands
-
-<details>
-  
-| Command | Output | Description |
-|---------|--------|-------------|
-| `codeforces rating` | `1547` | Current Codeforces rating |
-| `codeforces maxrating` | `1698` | Highest achieved rating |
-| `codechef rating` | `1834` | Current CodeChef rating |
-| `codechef maxrating` | `1902` | Peak CodeChef rating |
-| `discord status` | `Online` | Current Discord status |
-| `leetcode rating` | `1654` | Current LeetCode rating |
-| `leetcode rank` | `54231` | Global LeetCode ranking |
-| `github repos` | `42` | Public repository count |
-| `github followers` | `156` | GitHub followers |
-| `github following` | `87` | Users you're following |
-| `github prs` | `234` | Total pull requests |
-| `github stars` | `1247` | Stars across all repos |
-| `github forks` | `89` | Total repository forks |
-| `anilist anime_count` | `387` | Anime entries watched |
-| `anilist episodes` | `4823` | Total episodes viewed |
-| `anilist manga_count` | `156` | Manga entries read |
-| `anilist chapters` | `2847` | Total chapters read |
-| `simkl totalhours` | `1247` | Total watch time (hours) |
-| `simkl anime completed` | `234` | Completed anime count |
-| `simkl anime hours` | `567` | Anime watch hours |
-| `myanimelist anime_count` | `298` | MAL anime entries |
-| `myanimelist anime_episodes` | `3456` | MAL episodes watched |
-| `instagram followers` | `2847` | Instagram followers |
-| `instagram following` | `456` | Instagram following |
-| `reddit link_karma` | `100` | Link Karma earned |
-| `reddit comment_karma` | `298` | Comment Karma Earned |
-| `steam total_games` | `85` | Games in the visible Steam library |
-| `steam total_hours` | `512.50` | Total hours played |
-| `twitter followers` | `323` | Twitter followers |
-
-</details>
-
-LeetCode rank is the global profile ranking. Contest rating is unavailable until the user has a rating. Instagram may display rounded counts such as `1.2M` when only public page metadata is available. MyAnimeList accepts `anime_count` and `manga_count` as aliases for `anime_total` and `manga_total`.
-
-If a wrapper is blank, run the individual command to see the error. GitHub can display partial results when one API request fails.
-
-### 🚀 Usage Examples
-
-```bash
-# Display GitHub repository count in your Fastfetch config
-~/.config/fastfetch/tsukiyomi-fetch github repos
-
-# Show current Codeforces rating
-~/.config/fastfetch/tsukiyomi-fetch codeforces rating
-
-# Get all AniList statistics at once
-~/.config/fastfetch/tsukiyomi-fetch wrapper anilist
-```
-
-### ⚡ Performance & Caching
-
-Run `tsukiyomi-fetch doctor` to check all configured profiles live, or `tsukiyomi-fetch doctor instagram` for one service. It reports elapsed time, fallback data, missing credentials, and failures. A failed check exits with a nonzero status.
-
-- `--offline` reads the last saved data for the current username without making requests. `--refresh` forces a new request.
-- The CLI stores one JSON snapshot per API response in `~/.cache/fastfetch/tsukiyomi/`. It ignores the old whitespace-delimited cache. Locks and atomic writes protect simultaneous Fastfetch processes.
-- Default lifetimes are 15 seconds for Discord, one hour for GitHub, six hours for coding and social profiles, 12 hours for AniList and MyAnimeList, and 24 hours for Steam and Simkl.
-- On temporary network failures, slower-changing profiles can use stale results. Explicit refresh and doctor always report the failure.
-
-Use `--help` for the complete metric list. LeetCode `acceptance` counts accepted submissions as a percentage of all submissions. GitHub `language` counts the most common primary language across public repositories. Instagram `bio` and `verified` require the full profile response.
-
----
-
 ## 🖼️ Gallery
 
 <div align="center">
@@ -370,126 +217,8 @@ Use `--help` for the complete metric list. LeetCode `acceptance` counts accepted
 
 ---
 
-## 🛠️ Troubleshooting
+## Contributors
 
-<details>
-<summary> Common Issues & Solutions</summary>
-
-### Script Not Executable
-```bash
-chmod +x ~/.config/fastfetch/tsukiyomi-fetch
-```
-
-### Cache Issues
-```bash
-# Refresh a single provider
-tsukiyomi-fetch wrapper github --refresh
-```
-
-### API Rate Limiting
-- Caching reduces requests to rate-limited APIs
-- If you encounter issues, wait for cache to expire or clear it manually
-
-### Configuration Not Loading
-- Ensure `~/.config/fastfetch/fastfetch_scripts.conf` exists
-- Check file permissions: `chmod 644 ~/.config/fastfetch/fastfetch_scripts.conf`
-- Verify username formats match platform requirements
-
-</details>
-
----
-
-## 🚀 Advanced Usage
-
-### Custom Fastfetch Integration
-
-Add the following to your `~/.config/fastfetch/config.jsonc`:
-
-```jsonc
-{
-  "modules": [
-    // ...existing modules...
-    {
-      "type": "custom",
-      "key": "GitHub Repos",
-      "command": "~/.config/fastfetch/tsukiyomi-fetch github repos"
-    },
-    {
-      "type": "custom", 
-      "key": "Codeforces",
-      "command": "~/.config/fastfetch/tsukiyomi-fetch codeforces rating"
-    }
-    // Add more as needed...
-  ]
-}
-```
-
-### Building from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/Thunder-Blaze/Tsukiyomi-Fetch --depth 1
-cd Tsukiyomi-Fetch/tsukiyomi-fetch-rust
-
-# Build the Rust binary
-cargo build --release
-
-# Copy to Fastfetch directory
-cp target/release/tsukiyomi-fetch ~/.config/fastfetch/
-```
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Here's how you can help:
-
-### 🎯 Areas for Contribution
-
-- **New Platform Integrations**: Add support for more APIs (Discord, Steam, etc.)
-- **Visual Improvements**: Create new themes and image collections
-- **Bug Fixes**: Report and fix issues
-- **Documentation**: Improve guides and examples
-- **Performance**: Optimize caching and API calls
-
-### 📝 Development Setup
-
-```bash
-# Fork the repository on GitHub
-git clone https://github.com/YOUR-USERNAME/Tsukiyomi-Fetch
-cd Tsukiyomi-Fetch
-
-# Create a feature branch
-git checkout -b feature/new-platform-support
-
-# Make your changes
-# ...
-
-# Test your changes
-cargo test  # For Rust changes
-./installer.sh  # Test installation
-
-# Commit and push
-git add .
-git commit -m "Add support for XYZ platform"
-git push origin feature/new-platform-support
-
-# Create a Pull Request on GitHub
-```
-
----
-
-## 🌟 Support
-
-If you find this project helpful, please consider:
-
-- **Star this repository** to show your support
-- **Report bugs** via GitHub Issues  
-- **Suggest features** for future development
-- **Contribute** to the codebase
-- **Share** with the community
-
-Special thanks to:
 - [**Zero**](https://github.com/GraveEaterMadison) - Instagram, Reddit, Twitter fetcher implementation
 - [**Insane**](https://github.com/In-Saiyan) - CodeChef fetcher implementation
 

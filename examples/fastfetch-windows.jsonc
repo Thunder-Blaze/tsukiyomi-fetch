@@ -1,0 +1,14 @@
+{
+  "modules": [
+    {
+      "type": "command",
+      "key": "GitHub",
+      "text": "tsukiyomi-fetch.exe wrapper github --color green"
+    },
+    {
+      "type": "command",
+      "key": "LeetCode",
+      "text": "tsukiyomi-fetch.exe wrapper leetcode"
+    }
+  ]
+}
